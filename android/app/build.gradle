@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+// keystore.properties and the key file it names stay out of git. See README.md.
+def keyFile = rootProject.file('keystore.properties')
+def key = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'in.shgcashbook.agent'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'in.shgcashbook.agent'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+        // Optional: ./gradlew assembleRelease -PagentUrl=https://your-site.netlify.app
+        def agentUrl = project.findProperty('agentUrl') ?: ''
+        if (agentUrl && !(agentUrl ==~ /https:\/\/[A-Za-z0-9.\-]+(:\d+)?/)) {
+            throw new GradleException('agentUrl must look like https://your-site.netlify.app')
+        }
+        buildConfigField 'String', 'AGENT_URL', "\"${agentUrl}\""
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // The screens are the web app itself, packed into the app so that it opens without internet.
+    sourceSets.main.assets.srcDirs = ['../../public']
+    signingConfigs {
+        if (keyFile.exists()) {
+            release {
+                storeFile rootProject.file(key['storeFile'])
+                storePassword key['storePassword']
+                keyAlias key['keyAlias']
+                keyPassword key['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keyFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+    lint {
+        warningsAsErrors false
+        abortOnError true
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.webkit:webkit:1.14.0'
+}

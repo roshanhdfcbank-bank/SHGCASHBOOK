@@ -18,6 +18,10 @@ const Request = z.object({
   })
 });
 
+// The Android app's screens live at this fixed address inside the phone, so the browser rules
+// need this site to say that it may call. The access code is still required.
+const ANDROID_APP = 'https://appassets.androidplatform.net';
+
 const reply = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const sha = s => createHash('sha256').update(String(s)).digest();
 
@@ -46,6 +50,17 @@ export function createJobs({ store, launch, read = readPhotos }) {
   }
 
   async function handle(req) {
+    const res = req.method === 'OPTIONS' ? new Response(null, { status: 204 }) : await answer(req);
+    if (req.headers.get('origin') === ANDROID_APP) {
+      res.headers.set('access-control-allow-origin', ANDROID_APP);
+      res.headers.set('access-control-allow-methods', 'GET, POST, DELETE');
+      res.headers.set('access-control-allow-headers', 'content-type, x-scan-code');
+      res.headers.set('access-control-max-age', '86400');
+    }
+    return res;
+  }
+
+  async function answer(req) {
     const no = refuse(req);
     if (no) return no;
     const id = new URL(req.url).searchParams.get('id') || '';

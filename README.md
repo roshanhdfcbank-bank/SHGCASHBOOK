@@ -29,6 +29,36 @@ Photo reading needs a server part, so dragging the folder to Netlify Drop or usi
 
 Entries are stored on each phone, for one web address. If the address changes, use **Download Backup** on the old one and restore it on the new one.
 
+## Android app
+
+`android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book works without internet. Reading photos needs internet and the Netlify site above, because the Claude key must never be inside an app: anyone could take it out. On the first scan the app asks for the site's address and the access code.
+
+The app keeps its own data. To move from the website, use **Download Backup** there and **Restore account from backup file** on the app's login screen.
+
+### What the app may do
+
+- Its only permission is internet access. It cannot read SMS, contacts, location or files. Photos come from the phone's own camera app and file picker.
+- It only opens its own pages. Other links open in the browser.
+- Unencrypted connections are blocked, and the system does not copy its data off the phone.
+
+### Installing
+
+- **Google Play** (upload the `.aab`): the way to install without an "unknown app" question. Google reviews the app. Use "Internal testing" for a small group.
+- **Direct install** (send the `.apk`): Android asks to allow the source, and Play Protect may offer to scan an app it has not seen before. Let it scan. Do not switch Play Protect off. Google is also introducing developer verification for apps installed outside Play, so register the developer and the app name `in.shgcashbook.agent` when it applies to you.
+
+### Building
+
+Needs JDK 17 or newer and the Android SDK (platform 36).
+
+```
+cd android
+./gradlew assembleRelease bundleRelease lintRelease
+```
+
+Add `-PagentUrl=https://your-site.netlify.app` to fill in the address for your users. Raise `versionCode` and `versionName` in `app/build.gradle` for every update.
+
+Releases are signed with `android/shg-signing-key.jks`, described by `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Neither is in git. Keep both safe and private: phones accept an update only if it is signed with the same key.
+
 ## Privacy
 
 Photos and member names go to Claude. The photos wait in this site's Netlify storage until reading starts and are then deleted. The result is deleted once the phone has it; anything left over is removed at the next scan after 24 hours.
@@ -56,5 +86,6 @@ npm test
 | `public/scan-place.js` | Puts a reading into the cash book |
 | `public/scan.js` | The Scan photos tab |
 | `public/index.html` | The cash book app |
+| `android/` | The Android app |
 
 After changing files in `public/`, raise the version in `CACHE` in `public/sw.js`.

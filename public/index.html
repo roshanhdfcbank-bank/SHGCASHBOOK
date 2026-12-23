@@ -1528,7 +1528,8 @@
 
     function openShareModal() {
       const dlg = $('#share_dlg');
-      let url = window.SHG_SHARE_URL || window.location.href;
+      let url = scan.inApp ? scan.agentUrl() : window.SHG_SHARE_URL || window.location.href;
+      document.querySelector('#share_dlg .pwa-box').style.display = scan.inApp ? 'none' : '';
       if (/^(file|blob|about|data):/i.test(url)) url = '';
       const inp = $('#share_url_inp');
       const copyMsg = $('#share_copy_msg');
@@ -2552,8 +2553,10 @@
             r.onerror = () => rej(r.error);
             r.readAsDataURL(blob);
           });
-          window.AndroidBridge.saveFile(name, blob.type || 'application/octet-stream', b64);
-          return true;
+          return await new Promise(res => {
+            window.androidSaved = res; // called by the app once the file is written or the dialog is closed
+            window.AndroidBridge.saveFile(name, blob.type || 'application/octet-stream', b64);
+          });
         } catch (e) {}
       }
       // Published pages must save through the platform downloads capability; plain anchors are a fallback for standalone use.
@@ -3029,7 +3032,7 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden) autoSaveNow(); });
     window.addEventListener('pagehide', autoSaveNow);
 
-    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    if (!scan.inApp && 'serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
     }
 

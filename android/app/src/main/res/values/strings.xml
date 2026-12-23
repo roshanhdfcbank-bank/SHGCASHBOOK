@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">SHG Cashbook Agent</string>
+    <string name="no_camera">No camera app was found on this phone.</string>
+    <string name="no_app">No app on this phone can open this.</string>
+</resources>

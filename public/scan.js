@@ -4,6 +4,7 @@ const SCAN_TAB = 7;
 const scan = (() => {
   const CODE_KEY = 'shgcb_scan_code';
   const JOB_KEY = 'shgcb_scan_job';
+  const URL_KEY = 'shgcb_agent_url';
   const MAX_PHOTOS = 6;
   const MAX_TOTAL = 5200000; // base64 characters in one upload; the server accepts 6 MB
   const MAX_EACH = 1600000;
@@ -17,6 +18,18 @@ const scan = (() => {
 
   const read = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   const write = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+  // On the website the agent is at the same address. The Android app must know where it is.
+  const inApp = !!window.AndroidBridge;
+  const agentUrl = () => (inApp ? read(URL_KEY) || window.AndroidBridge.agentUrl() : '');
+  const ready = () => read(CODE_KEY) && (!inApp || agentUrl());
+
+  /** "my-site.netlify.app/" becomes "https://my-site.netlify.app"; anything unusable becomes "". */
+  function cleanUrl(v) {
+    try {
+      const u = new URL(/^[a-z]+:\/\//i.test(v.trim()) ? v.trim() : 'https://' + v.trim());
+      return u.protocol === 'https:' && u.hostname.includes('.') ? u.origin : '';
+    } catch (e) { return ''; }
+  }
   const refresh = () => { if (currentMobile && tab === SCAN_TAB) view(); };
   const setBusy = t => { busy = t; refresh(); };
   const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -72,13 +85,15 @@ const scan = (() => {
   async function call(method, query, body) {
     let res;
     try {
-      res = await fetch('/api/scan' + (query || ''), {
+      res = await fetch(agentUrl() + '/api/scan' + (query || ''), {
         method,
         headers: { 'x-scan-code': encodeURIComponent(read(CODE_KEY)), ...(body ? { 'content-type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined
       });
     } catch (e) {
-      throw Object.assign(new Error('No internet connection. Your photos are still here. Please try again.'), { offline: true });
+      throw Object.assign(new Error(inApp
+        ? `The agent at ${agentUrl()} could not be reached. Check the internet connection and the agent address.`
+        : 'No internet connection. Your photos are still here. Please try again.'), { offline: true });
     }
     const data = await res.json().catch(() => null);
     if (res.ok && data) return data;
@@ -91,7 +106,7 @@ const scan = (() => {
 
   async function start() {
     if (busy || !photos.length) return;
-    if (!read(CODE_KEY)) { askCode = true; refresh(); return; }
+    if (!ready()) { askCode = true; refresh(); return; }
     const owner = currentMobile;
     error = '';
     report = null;
@@ -259,8 +274,10 @@ const scan = (() => {
         ${busy ? '' : `<button type="button" class="g" data-scan-drop="${i}" aria-label="Remove photo ${i + 1}" style="position:absolute;top:4px;right:4px;padding:2px 8px;min-height:28px">✕</button>`}
       </div>`).join('')}</div>` : '';
     const codeForm = `<form id="scan_code_form" class="r" style="margin:10px 0">
+        ${inApp ? `<div class="fg" style="flex-basis:100%"><label for="scan_url">Agent address (the website link of your cash book)</label>
+        <input id="scan_url" type="text" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="your-site.netlify.app" value="${esc(agentUrl())}" required></div>` : ''}
         <div class="fg"><label for="scan_code">Access code (ask the person who runs this site)</label>
-        <input id="scan_code" type="password" autocomplete="off" required></div>
+        <input id="scan_code" type="password" autocomplete="off" value="${esc(read(CODE_KEY))}" required></div>
         <button type="submit" class="b x" style="align-self:flex-end">Continue</button>
       </form>`;
     const pickers = `<div class="row2">
@@ -278,6 +295,7 @@ const scan = (() => {
           : askCode ? codeForm : pickers}
         <input type="file" id="scan_camera" accept="image/*" capture="environment" style="display:none">
         <input type="file" id="scan_gallery" accept="image/*" multiple style="display:none">
+        ${inApp && !busy && !askCode ? '<p style="margin:0 0 8px"><button type="button" class="g" data-scan-setup>Agent address and code</button></p>' : ''}
         <small class="m">Photos and member names are sent to Claude (Anthropic) for reading. This site deletes the photos when reading starts.</small>
       </div>
       ${report && report.data === s ? reportHtml() : ''}`;
@@ -294,6 +312,11 @@ const scan = (() => {
   document.addEventListener('submit', e => {
     if (e.target.id !== 'scan_code_form') return;
     e.preventDefault();
+    if (inApp) {
+      const url = cleanUrl(document.getElementById('scan_url').value);
+      if (!url) { error = 'The agent address must be a website link, such as your-site.netlify.app'; refresh(); return; }
+      write(URL_KEY, url);
+    }
     write(CODE_KEY, document.getElementById('scan_code').value.trim());
     askCode = false;
     error = '';
@@ -308,6 +331,7 @@ const scan = (() => {
     else if ('scanGallery' in x) document.getElementById('scan_gallery').click();
     else if ('scanStart' in x) start();
     else if (x.scanDrop != null) { photos.splice(+x.scanDrop, 1); refresh(); }
+    else if ('scanSetup' in x) { askCode = true; error = ''; refresh(); }
     else if ('scanUndo' in x) undo();
     else if (x.scanUse != null) {
       const r = report.rows[+x.scanUse];
@@ -326,5 +350,5 @@ const scan = (() => {
     }
   });
 
-  return { html, resume };
+  return { html, resume, inApp, agentUrl };
 })();

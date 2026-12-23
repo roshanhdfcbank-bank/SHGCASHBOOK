@@ -120,6 +120,16 @@ test('a job runs once, removes the photos, gives the result and can be deleted',
   assert.equal(data.size, 0);
 });
 
+test('the Android app may call the agent, other sites may not', async () => {
+  process.env.SCAN_ACCESS_CODE = 'open sesame';
+  const { jobs } = setup();
+  const ask = origin => jobs.handle(new Request('http://x/api/scan', { method: 'OPTIONS', headers: { origin } }));
+  const app = await ask('https://appassets.androidplatform.net');
+  assert.equal(app.status, 204);
+  assert.match(app.headers.get('access-control-allow-headers'), /x-scan-code/);
+  assert.equal((await ask('https://evil.example')).headers.get('access-control-allow-origin'), null);
+});
+
 test('internal error text does not reach the user', async () => {
   process.env.SCAN_ACCESS_CODE = 'open sesame';
   const { jobs, call } = setup(async () => { throw new Error('secret detail'); });
