@@ -1,0 +1,52 @@
+[
+  {
+    "assamese": true, "title": "Jonaki SHG",
+    "R": [
+      {"date":"2026-04-01","text":"প্ৰাৰম্ভিজমা","cash":425000,"bank":1830050,"total":2255050,"picture":""},
+      {"date":"2026-04-05","text":"সদস্যকৰাপ্তাহিফ্কঞ্চয়্‌ ৬1)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-05","text":"আতভ্যন্তৰীপ্সণপৰিশোধ","cash":166000,"bank":null,"total":166000,"picture":""},
+      {"date":null,"text":"Ly ৰেখদাস্ৰ মূলধন (00.00 + সুত! (00.00","cash":null,"bank":null,"total":null,"picture":"","cands":{"p":[0,700000],"i":[0,10000,510000]}},
+      {"date":null,"text":"LO মীনধৰামুূলধন্((.(0(0 + সুত০0.0(0","cash":null,"bank":null,"total":null,"picture":"","cands":{"p":[0,50000,150000,1450000],"i":[0,6000,56000,196000]}},
+      {"date":null,"text":"৯ দিনৰ্মুঠ মূলধন 500.00 + সুত! 60.00)","cash":null,"bank":null,"total":null,"picture":"","cands":{"p":[0,50000,150000],"i":[0,6000,16000,516000]}},
+      {"date":"2026-04-10","text":"বেংকম্বাবসগদডত্তোলন","cash":150000,"bank":null,"total":150000,"picture":""},
+      {"date":"2026-04-12","text":"সদস্যৰপ্তাহিফ্কঞ্চ য়ু 2)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-19","text":"সদস্যৰূপ্তাহিফ্কঞ্চয়্‌ */3)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-19","text":"আতভ্যন্তৰীপ্সণপৰিশোধ","cash":165000,"bank":null,"total":165000,"picture":""},
+      {"date":null,"text":"Ls SIGHTS! মূলধন 500.00 + সুত! 50.00","cash":null,"bank":null,"total":null,"picture":"","cands":{"p":[0,50000,150000],"i":[0,5000,15000,515000]}},
+      {"date":"2026-04-19","text":"বেংবঘঞ্চণকঁকস্তিৰাকোদস্যৰূংগ্ৰহ","cash":90000,"bank":null,"total":90000,"picture":""},
+      {"date":"2026-04-20","text":"নগদবেংকজমা","cash":null,"bank":200000,"total":200000,"picture":""},
+      {"date":"2026-04-26","text":"সদস্যৰ্ূাপ্তাহিফ্কঞ্চ য়্‌ */4)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-30","text":"বেংকম্বুতৰপৰপ্রাপ্তি","cash":null,"bank":11230,"total":11230,"picture":""},
+      {"date":null,"text":"মুঠ জমা","cash":1236000,"bank":2041280,"total":3277280,"picture":""}
+    ],
+    "P": [
+      {"date":"2026-04-10","text":"বেংকম্বাৰসগদডত্তোলন","cash":null,"bank":150000,"total":150000,"picture":""},
+      {"date":"2026-04-12","text":"নতুনঞ্চণ WREST","cash":400000,"bank":null,"total":400000,"picture":""},
+      {"date":"2026-04-12","text":"SHG খৰচ tea and register","cash":8550,"bank":null,"total":8550,"picture":""},
+      {"date":"2026-04-20","text":"নগদবেংকজমা","cash":200000,"bank":null,"total":200000,"picture":""},
+      {"date":"2026-04-22","text":"বেংবঞ্চণপৰিশোঞ্ৰ্াএ]) - SBI loan","cash":125000,"bank":null,"total":125000,"picture":""},
+      {"date":"2026-04-26","text":"৬০ অৱদান","cash":null,"bank":10000,"total":10000,"picture":""},
+      {"date":"2026-04-30","text":"বেংবমাচুল SMS","cash":null,"bank":1770,"total":1770,"picture":""},
+      {"date":null,"text":"মুঠ খৰছ","cash":733550,"bank":161770,"total":895320,"picture":""},
+      {"date":null,"text":"মুঠ জমা","cash":1236000,"bank":2041280,"total":3277280,"picture":""},
+      {"date":null,"text":"সমাপ্তি জমা","cash":502450,"bank":1879510,"total":2381960,"picture":""}
+    ],
+    "box": {"date":"2026-04-30","members":[{"text":"1. ৰেখদাঃ","amount":400000,"picture":""},{"text":"2. মীনাবৰ","amount":250000,"picture":""},{"text":"3. wf ams","amount":400000,"picture":""},{"text":"4. পূজাীৰ্টৈ","amount":600000,"picture":""},{"text":"5. লখিণইকী'","amount":120000,"picture":""},{"text":"6. fo","amount":0,"picture":""}],"total":1770000}
+  },
+  {
+    "assamese": true, "title": "Jonaki SHG",
+    "R": [
+      {"date":"2026-05-01","text":"প্ৰাৰম্ভিক জমা","cash":502450,"bank":1879510,"total":2381960,"picture":""},
+      {"date":"2026-05-03","text":"সদস্যৰ সাপ্তাহিক সঞ্চয় (W1)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-05-03","text":"আভ্যন্তৰীণ Af পৰিশোধ","cash":88000,"bank":null,"total":88000,"picture":""},
+      {"date":null,"text":"৮, অনিতা দেৱী: মূলধন 800.00 + সুত 80.00","cash":null,"bank":null,"total":null,"picture":""},
+      {"date":null,"text":"মুঠ জমা","cash":650450,"bank":1879510,"total":2529960,"picture":""}
+    ],
+    "P": [
+      {"date":null,"text":"মুঠ খৰছ","cash":0,"bank":0,"total":0,"picture":""},
+      {"date":null,"text":"মুঠ জমা","cash":650450,"bank":1879510,"total":2529960,"picture":""},
+      {"date":null,"text":"সমাপ্তি জমা","cash":650450,"bank":1879510,"total":2529960,"picture":""}
+    ],
+    "box": {"date":"2026-05-31","members":[{"text":"1. ৰেখা দাস","amount":400000,"picture":""},{"text":"2. মীনা বৰা","amount":250000,"picture":""},{"text":"3. অনিতা দেৱী","amount":320000,"picture":""},{"text":"4. পূজা গগৈ","amount":600000,"picture":""},{"text":"5. লখি শইকীয়া","amount":120000,"picture":""},{"text":"6. সবিতা নাথ","amount":0,"picture":""}],"total":1690000}
+  }
+]

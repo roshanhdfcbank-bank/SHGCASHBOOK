@@ -15,8 +15,8 @@ android {
         applicationId 'in.shgcashbook.agent'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
         // Optional: ./gradlew assembleRelease -PagentUrl=https://your-site.netlify.app
         def agentUrl = project.findProperty('agentUrl') ?: ''
         if (agentUrl && !(agentUrl ==~ /https:\/\/[A-Za-z0-9.\-]+(:\d+)?/)) {

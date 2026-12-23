@@ -7,7 +7,7 @@ import { createJobs } from './agent/jobs.mjs';
 
 const ROOT = fileURLToPath(new URL('./public', import.meta.url));
 const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png'
 };
 const MAX_BODY = 8 * 1024 * 1024;

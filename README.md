@@ -29,11 +29,30 @@ Photo reading needs a server part, so dragging the folder to Netlify Drop or usi
 
 Entries are stored on each phone, for one web address. If the address changes, use **Download Backup** on the old one and restore it on the new one.
 
+## Restoring from cash book PDFs
+
+**Restore from Backup or PDF** (Cash Book tab, and the login screen) also takes cash book PDFs, several at once. Only the months in the PDF are added or replaced.
+
+- **PDFs made from now on** carry their entries inside the file (without mobile number and PIN), so they are restored exactly.
+- **PDFs from earlier versions** are pictures of the pages. They are read on the device with Tesseract, in English and Assamese, and compared with the totals printed on each page. Nothing is sent anywhere. Names, and anything printed unclearly, are shown next to their picture for the user to check.
+- Text that was cut off at the edge of a cell in an old PDF cannot be recovered.
+
+| File | What it does |
+|---|---|
+| `public/pdf-read.js` | Finds the table on each page and reads its cells |
+| `public/pdf-book.js` | Turns the cells into entries, checks them, adds them to the book |
+| `public/pdf-import.js` | The window where the user checks and confirms |
+| `public/lib/ocr/`, `public/lib/pdf*.mjs` | Tesseract.js 7.0.0 and PDF.js, loaded only when an old PDF is opened |
+
+## iPhone, iPad and computers
+
+The website works in any current browser. On an iPhone or iPad, open it in Safari, tap Share, then **Add to Home Screen**, and always use that icon: it keeps its own data, and Safari may delete the data of sites not opened for a week. Each browser and device keeps its own cash book, so move data with a backup file or PDF.
+
 ## Android app
 
 `android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book works without internet. Reading photos needs internet and the Netlify site above, because the Claude key must never be inside an app: anyone could take it out. On the first scan the app asks for the site's address and the access code.
 
-The app keeps its own data. To move from the website, use **Download Backup** there and **Restore account from backup file** on the app's login screen.
+The app keeps its own data. To move from the website, use **Download Backup** there and **Restore from backup or cash book PDF** on the app's login screen.
 
 ### What the app may do
 

@@ -1,0 +1,52 @@
+[
+  {
+    "assamese": false, "title": "Jonaki SHG",
+    "R": [
+      {"date":"2026-04-01","text":"Opening balance","cash":425000,"bank":1830050,"total":2255050,"picture":""},
+      {"date":"2026-04-05","text":"Member weekly savings (W1)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-05","text":"Internal loan repayment","cash":166000,"bank":null,"total":166000,"picture":""},
+      {"date":null,"text":"Rekha Das: Prin. 1000.00 + Int. 100.00","cash":null,"bank":null,"total":null,"picture":""},
+      {"date":null,"text":"Mina Bora: Prin. 500.00 + Int. 60.00","cash":null,"bank":null,"total":null,"picture":""},
+      {"date":null,"text":"Day total: Prin. 1500.00 + Int. 160.00","cash":null,"bank":null,"total":null,"picture":""},
+      {"date":"2026-04-10","text":"Cash withdrawn from bank","cash":150000,"bank":null,"total":150000,"picture":""},
+      {"date":"2026-04-12","text":"Member weekly savings (W2)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-19","text":"Member weekly savings (W3)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-19","text":"Internal loan repayment","cash":165000,"bank":null,"total":165000,"picture":""},
+      {"date":null,"text":"Puja Gogoi: Prin. 1500.00 + Int. 150.00","cash":null,"bank":null,"total":null,"picture":""},
+      {"date":"2026-04-19","text":"Member collection for bank loan instalment","cash":90000,"bank":null,"total":90000,"picture":""},
+      {"date":"2026-04-20","text":"Cash deposited to bank","cash":null,"bank":200000,"total":200000,"picture":""},
+      {"date":"2026-04-26","text":"Member weekly savings (W4)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-04-30","text":"Received from bank interest","cash":null,"bank":11230,"total":11230,"picture":""},
+      {"date":null,"text":"Total deposits","cash":1236000,"bank":2041280,"total":3277280,"picture":""}
+    ],
+    "P": [
+      {"date":"2026-04-10","text":"Cash withdrawn from bank","cash":null,"bank":150000,"total":150000,"picture":""},
+      {"date":"2026-04-12","text":"Fresh loan to - Anita Devi","cash":400000,"bank":null,"total":400000,"picture":""},
+      {"date":"2026-04-12","text":"SHG expenses - tea and register","cash":8550,"bank":null,"total":8550,"picture":""},
+      {"date":"2026-04-20","text":"Cash deposited to bank","cash":200000,"bank":null,"total":200000,"picture":""},
+      {"date":"2026-04-22","text":"Bank loan repayment (EMI) - SBI loan","cash":125000,"bank":null,"total":125000,"picture":""},
+      {"date":"2026-04-26","text":"VO contribution","cash":null,"bank":10000,"total":10000,"picture":""},
+      {"date":"2026-04-30","text":"Bank charges - SMS","cash":null,"bank":1770,"total":1770,"picture":""},
+      {"date":null,"text":"Total payments","cash":733550,"bank":161770,"total":895320,"picture":""},
+      {"date":null,"text":"Total deposits","cash":1236000,"bank":2041280,"total":3277280,"picture":""},
+      {"date":null,"text":"Closing balance","cash":502450,"bank":1879510,"total":2381960,"picture":""}
+    ],
+    "box": {"date":"2026-04-30","members":[{"text":"1. Rekha Das","amount":400000,"picture":""},{"text":"2. Mina Bora","amount":250000,"picture":""},{"text":"3. Anita Devi","amount":400000,"picture":""},{"text":"4. Puja Gogoi","amount":600000,"picture":""},{"text":"5. Lakhi Saikia","amount":120000,"picture":""},{"text":"6. Sabita Nath","amount":0,"picture":""}],"total":1770000}
+  },
+  {
+    "assamese": false, "title": "Jonaki SHG",
+    "R": [
+      {"date":"2026-05-01","text":"Opening balance","cash":502450,"bank":1879510,"total":2381960,"picture":""},
+      {"date":"2026-05-03","text":"Member weekly savings (W1)","cash":60000,"bank":null,"total":60000,"picture":""},
+      {"date":"2026-05-03","text":"Internal loan repayment","cash":88000,"bank":null,"total":88000,"picture":""},
+      {"date":null,"text":"Anita Devi: Prin. 800.00 + Int. 80.00","cash":null,"bank":null,"total":null,"picture":""},
+      {"date":null,"text":"Total deposits","cash":650450,"bank":1879510,"total":2529960,"picture":""}
+    ],
+    "P": [
+      {"date":null,"text":"Total payments","cash":0,"bank":0,"total":0,"picture":""},
+      {"date":null,"text":"Total deposits","cash":650450,"bank":1879510,"total":2529960,"picture":""},
+      {"date":null,"text":"Closing balance","cash":650450,"bank":1879510,"total":2529960,"picture":""}
+    ],
+    "box": {"date":"2026-05-31","members":[{"text":"1. Rekha Das","amount":400000,"picture":""},{"text":"2. Mina Bora","amount":250000,"picture":""},{"text":"3. Anita Devi","amount":320000,"picture":""},{"text":"4. Puja Gogoi","amount":600000,"picture":""},{"text":"5. Lakhi Saikia","amount":120000,"picture":""},{"text":"6. Sabita Nath","amount":0,"picture":""}],"total":1690000}
+  }
+]
