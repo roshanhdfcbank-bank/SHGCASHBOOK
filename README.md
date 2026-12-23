@@ -42,7 +42,7 @@ Entries are stored on each phone, for one web address. If the address changes, u
 | `public/pdf-read.js` | Finds the table on each page and reads its cells |
 | `public/pdf-book.js` | Turns the cells into entries, checks them, adds them to the book |
 | `public/pdf-import.js` | The window where the user checks and confirms |
-| `public/lib/ocr/`, `public/lib/pdf*.mjs` | Tesseract.js 7.0.0 and PDF.js, loaded only when an old PDF is opened. After an update, convert these scripts with `esbuild --target=chrome80`, or phones with an older browser cannot run them |
+| `public/lib/ocr/`, `public/lib/pdf*.mjs` | Tesseract.js 7.0.0 (with core 5.1.1 for old browsers) and PDF.js, loaded only when an old PDF is opened. After an update, convert these scripts with `esbuild --target=chrome80`, or phones with an older browser cannot run them |
 
 ## iPhone, iPad and computers
 

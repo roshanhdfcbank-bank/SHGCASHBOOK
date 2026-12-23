@@ -265,15 +265,17 @@ const pdfRead = (() => {
     for (let from = 0; from < boxes.length; from += 40) {
       const part = boxes.slice(from, from + 40);
       const sh = sheet(canvas, part, scale);
-      const res = await worker.recognize(sh.canvas, {}, { text: false, blocks: true });
+      const res = await worker.recognize(sh.canvas, {}, { text: false, tsv: true });
       const words = part.map(() => []);
-      (res.data.blocks || []).forEach(b => b.paragraphs.forEach(p => p.lines.forEach(l => l.words.forEach(w => {
-        const y = (w.bbox.y0 + w.bbox.y1) / 2;
+      (res.data.tsv || '').split('\n').forEach(l => {
+        const [level, , , , , , x, top, , h, , text] = l.split('\t');
+        if (level !== '5' || !text || !text.trim()) return;
+        const y = Number(top) + h / 2;
         const i = sh.mid.findIndex((m, k) => Math.abs(m - y) <= sh.half[k]);
-        if (i >= 0) words[i].push(w);
-      }))));
+        if (i >= 0) words[i].push({ x: Number(x), text: text.trim() });
+      });
       words.forEach((list, i) => {
-        out[from + i] = list.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(' ').trim();
+        out[from + i] = list.sort((a, b) => a.x - b.x).map(w => w.text).join(' ').trim();
       });
       sh.canvas.width = sh.canvas.height = 0; // iPhones keep little memory for canvases
     }
@@ -286,6 +288,7 @@ const pdfRead = (() => {
     } catch (e) { return false; }
   }
 
+  /** The core without SIMD is version 5.1.1: browsers without SIMD often lack what version 7 needs too. */
   async function makeWorker(langs, params) {
     if (!window.Tesseract) {
       await new Promise((ok, no) => {
@@ -297,15 +300,19 @@ const pdfRead = (() => {
       });
     }
     const base = new URL('lib/ocr/', document.baseURI).href;
-    const w = await window.Tesseract.createWorker(langs, 1, {
+    // Tesseract reports a failed start only here, and would leave us waiting for ever.
+    let fail;
+    const failed = new Promise((ok, no) => { fail = no; });
+    failed.catch(() => {});
+    const w = await Promise.race([failed, window.Tesseract.createWorker(langs, 1, {
       workerPath: base + 'worker.min.js',
       corePath: base + (hasSimd() ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'),
       langPath: base.replace(/\/$/, ''),
       gzip: false,
       cacheMethod: 'none',
       workerBlobURL: false,
-      errorHandler: () => {}
-    });
+      errorHandler: e => { console.error('Tesseract:', String(e)); fail(new Error('engine')); }
+    })]);
     await w.setParameters({ tessedit_pageseg_mode: '6', user_defined_dpi: '300', ...params });
     return w;
   }

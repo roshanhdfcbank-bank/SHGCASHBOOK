@@ -71,6 +71,7 @@ public class MainActivity extends ComponentActivity {
         });
 
         WebSettings set = web.getSettings();
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG); // never in the released app
         set.setJavaScriptEnabled(true);
         set.setDomStorageEnabled(true);
         set.setAllowFileAccess(false);

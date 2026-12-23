@@ -11,7 +11,7 @@ const pdfImport = (() => {
 
   const REASONS = {
     notpdf: 'This is not a PDF file.',
-    engine: 'The reader could not be loaded. Connect to the internet once and try again.',
+    engine: 'The reader could not start. Connect to the internet, update your browser (on Android also "Android System WebView" in the Play Store), and try again.',
     notours: 'No cash book page of this app was found in this PDF. For a scanned or photographed page, use "Scan photos".'
   };
 
