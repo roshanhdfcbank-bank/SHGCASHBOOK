@@ -57,6 +57,7 @@ const pdfImport = (() => {
         }
       } catch (e) {
         if (mine !== run) return;
+        console.error('PDF:', e && (e.stack || e.message || e));
         files.push({ name: file.name, error: REASONS[e.message] || 'This PDF could not be read. It may be damaged or locked with a password.' });
       }
     }
