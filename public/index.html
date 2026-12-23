@@ -1,0 +1,3056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1b4332">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="SHG Cash Book">
+  <meta name="description" content="Instant-loading Self Help Group (SHG) Cash Book with English & Assamese support, live balances, tally verification, and PDF/CSV export.">
+  <title>SHG Cash Book</title>
+  <!-- Inline SVG App Icon & Dynamic Web App Manifest for Safe Android PWA Installation -->
+  <link id="app_icon" rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <style>
+    :root {
+      --bg: #f0f5f2;
+      --fg: #14261c;
+      --card: #ffffff;
+      --bd: #c6d8ce;
+      --ac: #15803d;
+      --ac-h: #166534;
+      --mut: #4b6356;
+      --bad: #c62828;
+      --bad-bg: #fdecea;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --emerald: #16a34a;
+      --emerald-soft: #dcfce7;
+      --blue: #2563eb;
+      --blue-soft: #dbeafe;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --teal: #0d9488;
+      --teal-soft: #ccfbf1;
+      --rose: #e11d48;
+      --rose-soft: #ffe4e6;
+      box-sizing: border-box;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1714;
+        --fg: #e7f0ec;
+        --card: #17231e;
+        --bd: #2d4239;
+        --ac: #4ade80;
+        --ac-h: #22c55e;
+        --mut: #93afa1;
+        --bad: #ff8a80;
+        --bad-bg: #3b1818;
+        --ok: #4ade80;
+        --ok-bg: #133522;
+        --emerald: #22c55e;
+        --emerald-soft: #133522;
+        --blue: #60a5fa;
+        --blue-soft: #172a4a;
+        --amber: #fbbf24;
+        --amber-soft: #3b280c;
+        --teal: #2dd4bf;
+        --teal-soft: #113634;
+        --rose: #fb7185;
+        --rose-soft: #3f1420;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Bengali', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Vibrant Forest-to-Emerald Top Header */
+    header {
+      padding: 11px 14px;
+      background: linear-gradient(135deg, #1b4332 0%, #2d6a4f 55%, #1e6091 100%);
+      color: #ffffff;
+      border-bottom: 2px solid #143627;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 3px 10px rgba(27, 67, 50, 0.2);
+    }
+    header .shg-wrap {
+      flex: 1 1 220px;
+      display: flex;
+      align-items: center;
+    }
+    header input#shg {
+      width: 100%;
+      font-size: 16px;
+      font-weight: 700;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.96);
+      color: #14261c;
+      border: 1.5px solid rgba(255, 255, 255, 0.65);
+    }
+    header input#shg::placeholder { color: #52796f; font-weight: 500; }
+    .hdr-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .user-pill {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #ffffff;
+      white-space: nowrap;
+    }
+    header button.hdr-save,
+    header button.hdr-share,
+    header button.hdr-erase,
+    header button.hdr-lock {
+      color: #ffffff;
+      padding: 8px 12px;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 36px;
+    }
+    header button.hdr-save { background: linear-gradient(135deg, #16a34a, #22c55e); border: 0; font-weight: 700; }
+    header button.hdr-share { background: linear-gradient(135deg, #2563eb, #3b82f6); border: 0; }
+    header button.hdr-erase { background: linear-gradient(135deg, #be123c, #e11d48); border: 0; }
+    header button.hdr-lock { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.45); }
+
+    /* Sticky Top Container: Live Balance Bar + Navigation Tabs */
+    .sticky-top {
+      position: sticky;
+      top: env(safe-area-inset-top, 0px);
+      z-index: 10;
+      background: var(--card);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.07);
+    }
+
+    /* Persistent Top Dynamic Balance Bar (Three Live Balance Buttons) */
+    .live-bal-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--bd);
+    }
+    .bal-btn {
+      border: 0;
+      border-radius: 10px;
+      padding: 8px 10px;
+      color: #ffffff;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      min-height: 48px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+      transition: transform 0.12s ease;
+    }
+    .bal-btn:active { transform: scale(0.99); }
+    .bal-btn.bal-cash { background: linear-gradient(135deg, #15803d 0%, #16a34a 100%); }
+    .bal-btn.bal-bank { background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%); }
+    .bal-btn.bal-tot { background: linear-gradient(135deg, #0f766e 0%, #d97706 100%); }
+    .bal-btn.bal-neg {
+      background: linear-gradient(135deg, #be123c 0%, #e11d48 100%) !important;
+      box-shadow: 0 0 0 2px #fecdd3, 0 3px 10px rgba(225, 29, 72, 0.35);
+    }
+    .bal-lbl {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      opacity: 0.94;
+      white-space: nowrap;
+    }
+    .bal-val {
+      font-size: 14.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    @media (min-width: 640px) {
+      .live-bal-bar { max-width: 980px; margin: 0 auto; padding: 9px 12px; gap: 12px; }
+      .bal-btn { flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 14px; min-height: 44px; }
+      .bal-lbl { font-size: 12px; }
+      .bal-val { font-size: 16px; }
+    }
+
+    /* Vibrant Sticky Tab Navigation */
+    nav {
+      display: flex;
+      overflow-x: auto;
+      background: var(--card);
+      border-bottom: 1px solid var(--bd);
+      padding: 4px 8px;
+      gap: 4px;
+      -webkit-overflow-scrolling: touch;
+    }
+    nav button {
+      flex: none;
+      padding: 9px 13px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: var(--mut);
+      border-bottom: 3px solid transparent;
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 40px;
+    }
+    nav button:hover { background: var(--bg); color: var(--fg); }
+    nav button.on { background: var(--emerald-soft); color: var(--ac); border-bottom-color: var(--ac); font-weight: 700; }
+    nav button.on[data-t="0"],
+    nav button.on[data-t="2"] { background: var(--amber-soft); color: var(--amber); border-bottom-color: var(--amber); }
+    nav button.on[data-t="3"] { background: var(--teal-soft); color: var(--teal); border-bottom-color: var(--teal); }
+    nav button.on[data-t="4"] { background: var(--blue-soft); color: var(--blue); border-bottom-color: var(--blue); }
+    nav button.on[data-t="5"] { background: var(--rose-soft); color: var(--rose); border-bottom-color: var(--rose); }
+    .err-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #c62828; }
+
+    /* Main Container & Color-Coded Cards */
+    main { padding: 14px 12px 24px; max-width: 980px; margin: auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--bd);
+      border-top: 4px solid var(--ac);
+      border-radius: 14px;
+      padding: 15px;
+      margin: 0 0 14px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    }
+    .card.card-emerald { border-top-color: var(--emerald); }
+    .card.card-blue { border-top-color: var(--blue); }
+    .card.card-amber { border-top-color: var(--amber); }
+    .card.card-teal { border-top-color: var(--teal); }
+    .card.card-rose { border-top-color: var(--rose); }
+    .card.err-card { border: 2px solid #c62828; border-top-width: 4px; background: var(--bad-bg); }
+    .sec-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 2px 0 10px;
+    }
+    .sec-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .badge-emerald { background: var(--emerald-soft); color: var(--emerald); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber); }
+    .badge-teal { background: var(--teal-soft); color: var(--teal); }
+    .badge-rose { background: var(--rose-soft); color: var(--rose); }
+
+    input, select {
+      padding: 9px 10px;
+      border: 1px solid var(--bd);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--fg);
+      font: inherit;
+      min-width: 0;
+    }
+    input:focus, select:focus { outline: 2px solid var(--ac); outline-offset: -1px; }
+    input.inv, select.inv {
+      border: 2px solid #c62828 !important;
+      background: #fdecea !important;
+      color: #c62828 !important;
+      font-weight: 700;
+    }
+    .r { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; align-items: center; }
+    .r > * { flex: 1; }
+    .r > .x { flex: none; }
+    h2, h3 { margin: 4px 0 8px; }
+    small, .m { color: var(--mut); }
+    .fg { display: flex; flex-direction: column; gap: 4px; min-width: 130px; }
+    .fg label { font-size: 12px; font-weight: 600; color: var(--mut); }
+
+    /* Buttons & Interactive Controls */
+    button.b, a.b-link {
+      padding: 10px 15px;
+      border: 0;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #15803d 0%, #16a34a 100%);
+      color: #fff;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      box-shadow: 0 2px 6px rgba(21, 128, 61, 0.22);
+    }
+    button.b:hover, a.b-link:hover { background: linear-gradient(135deg, #166534 0%, #15803d 100%); }
+    button.b.b-blue { background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%); }
+    button.b:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.g, a.g-link {
+      background: var(--bg);
+      border: 1px solid var(--bd);
+      color: var(--fg);
+      padding: 8px 12px;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      text-decoration: none;
+    }
+    button.g:hover, a.g-link:hover { border-color: var(--ac); color: var(--ac); }
+    button.danger {
+      background: linear-gradient(135deg, #be123c, #e11d48);
+      color: #fff;
+      border: 0;
+      padding: 8px 13px;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 38px;
+    }
+    button.switch-cta {
+      width: 100%;
+      background: var(--emerald-soft);
+      border: 1.5px dashed var(--ac);
+      color: var(--ac);
+      padding: 10px 12px;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      min-height: 42px;
+      text-align: center;
+    }
+
+    /* Validation, Tally & Mismatch Styles */
+    .bad { color: var(--bad); font-weight: 700; }
+    .err-box {
+      background: var(--bad-bg);
+      border: 1.5px solid #c62828;
+      color: var(--bad);
+      padding: 10px 12px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 700;
+      margin: 8px 0;
+      line-height: 1.5;
+    }
+    .ok-box {
+      background: var(--ok-bg);
+      border: 1.5px solid var(--ac);
+      color: var(--ok);
+      padding: 10px 12px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      margin: 8px 0;
+    }
+    .mm-badge {
+      display: inline-block;
+      background: #c62828;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.4px;
+      vertical-align: middle;
+      margin-left: 4px;
+    }
+    .row2 { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+
+    /* Tally Summary Table in Tab 7 */
+    .tally-card {
+      border: 1.5px solid var(--bd);
+      border-radius: 12px;
+      padding: 12px;
+      background: var(--card);
+      margin-bottom: 12px;
+    }
+    .tally-card.tallied { border-color: #16a34a; }
+    .tally-card.mismatched { border-color: #c62828; }
+    .tally-hdr { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .status-pill { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .status-pill.ok { background: #dcfce7; color: #15803d; border: 1px solid #16a34a; }
+    .status-pill.bad { background: #fdecea; color: #c62828; border: 1px solid #c62828; }
+    .tally-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .tally-tbl th, .tally-tbl td { border: 1px solid var(--bd); padding: 6px 8px; }
+    .tally-tbl th { background: var(--bg); text-align: left; font-size: 11.5px; }
+    .tally-tbl th.n, .tally-tbl td.n { text-align: right; }
+    .tally-tbl tr.tot-r td { font-weight: 700; background: var(--bg); }
+    .tally-tbl tr.red-r td { font-weight: 700; color: #c62828; background: #fdecea; }
+
+    /* Login & Registration Screen */
+    .auth-wrap { max-width: 440px; margin: 22px auto; padding: 0 12px; }
+    .auth-badge {
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #1b4332, #16a34a);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 10px;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      box-shadow: 0 3px 10px rgba(21, 128, 61, 0.25);
+    }
+    .pin-input { text-align: center; font-size: 20px; font-weight: 700; letter-spacing: 8px; }
+    .auth-divider { border-top: 1px solid var(--bd); margin: 16px 0 12px; }
+    .auth-util-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+
+    /* Cash Book A4 Landscape Preview Sheet */
+    #pv { overflow-x: auto; margin-top: 12px; }
+    .pgw {
+      width: 1123px;
+      height: 794px;
+      background: #dfe9d2;
+      color: #243424;
+      padding: 14px 18px;
+      font-family: 'Noto Sans Bengali', Georgia, serif;
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 14px;
+      border: 1px solid #9eb398;
+    }
+    .pgw .hd { text-align: center; font-size: 19px; font-weight: 700; height: 25px; }
+    .pgw .hs { display: flex; gap: 0; flex: 1; min-height: 0; }
+    .pgw .hf { flex: 1; }
+    .pgw .hf:first-child { border-right: 5px double #1c2b1c; padding-right: 10px; }
+    .pgw .hf:last-child { padding-left: 10px; }
+    .pgw .tt { font-size: 20px; letter-spacing: 1px; height: 26px; font-weight: 700; }
+    .pgw .sb { display: flex; justify-content: space-between; font-size: 11.5px; height: 20px; font-weight: 600; }
+    .pgw table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10.5px; }
+    .pgw td, .pgw th { border: 1px solid #5f7d59; height: 22px; padding: 0 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .pgw th { font-size: 10px; height: 20px; }
+    .pgw td.n { text-align: right; }
+    .pgw tr.t td { font-weight: 700; background: #cfdcc2; }
+    .pgw tr.nd td { border-top: 2px solid #1c2b1c; }
+    .pgw tr.red td { color: #c62828; font-weight: 700; }
+    .pgw tr.det td { font-size: 9.5px; color: #3a4f38; }
+    .pgw tr.det.mismatch td { color: #c62828 !important; }
+    .pgw tr.mismatch td {
+      background: #fdecea !important;
+      color: #c62828 !important;
+      font-weight: 700 !important;
+      border-color: #c62828 !important;
+    }
+    .cb-mm-tag {
+      display: inline-block;
+      background: #c62828;
+      color: #ffffff;
+      font-size: 8.5px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 3px;
+      margin-right: 3px;
+    }
+
+    /* End-of-Month Memberwise Internal Lending Summary Footer */
+    .ilbox { margin-top: 6px; border: 1.5px solid #3c5438; background: #e6eedc; }
+    .ilhd { background: #cfdcc2; font-weight: 700; font-size: 11px; padding: 3px 6px; border-bottom: 1px solid #5f7d59; display: flex; justify-content: space-between; }
+    .ilgrid { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .ilcell { display: flex; justify-content: space-between; align-items: center; padding: 2px 6px; border-right: 1px solid #8fa889; border-bottom: 1px solid #8fa889; font-size: 10px; height: 19px; gap: 4px; }
+    .ilcell:nth-child(4n) { border-right: 0; }
+    .ilcell span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .ilcell span:last-child { font-weight: 600; white-space: nowrap; }
+    .iltot { background: #cfdcc2; font-weight: 700; font-size: 11px; padding: 3px 8px; border-top: 1.5px solid #3c5438; display: flex; justify-content: space-between; }
+
+    /* Data Entry Tables & Mismatch Row Highlighting */
+    .tb { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .tb th { font-size: 11px; text-align: left; color: var(--fg); background: var(--bg); border-bottom: 1.5px solid var(--bd); white-space: nowrap; padding: 7px 6px; font-weight: 700; }
+    .tb.tb-emerald th { background: var(--emerald-soft); color: var(--emerald); }
+    .tb.tb-blue th { background: var(--blue-soft); color: var(--blue); }
+    .tb.tb-amber th { background: var(--amber-soft); color: var(--amber); }
+    .tb.tb-teal th { background: var(--teal-soft); color: var(--teal); }
+    .tb.tb-rose th { background: var(--rose-soft); color: var(--rose); }
+    .tb td { padding: 6px 5px; border-bottom: 1px solid var(--bd); white-space: nowrap; vertical-align: middle; }
+    .tb tr.err-row td {
+      background: #fdecea !important;
+      color: #c62828 !important;
+      font-weight: 700;
+      border-top: 1.5px solid #c62828;
+      border-bottom: 1.5px solid #c62828;
+    }
+    .tb input, .tb select { width: 100%; min-width: 84px; padding: 6px 7px; font-size: 12.5px; }
+    .tb td:first-child { max-width: 185px; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Custom Accessible Modals */
+    .dlg-bg { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.54); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 30; }
+    .dlg-bg.open { display: flex; }
+    .dlg-box { background: var(--card); color: var(--fg); border: 1px solid var(--bd); border-radius: 14px; max-width: 460px; width: 100%; padding: 18px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); }
+    .dlg-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .wa-btn { background: #1ebe5d !important; color: #fff !important; }
+    .pwa-box { background: var(--bg); border: 1px solid var(--bd); border-radius: 10px; padding: 10px 12px; margin-top: 12px; font-size: 12.5px; }
+  </style>
+</head>
+<body>
+  <!-- Top Header (Shown when logged in) -->
+  <header id="hdr" style="display:none">
+    <div class="shg-wrap">
+      <input data-p="shg" placeholder="Enter Name of SHG" id="shg" aria-label="Name of SHG">
+    </div>
+    <div class="hdr-actions">
+      <span class="user-pill" id="user_badge"></span>
+      <button type="button" class="hdr-save" data-save>Save Data</button>
+      <button type="button" class="hdr-share" data-share>Share &amp; Install</button>
+      <button type="button" class="hdr-erase" data-erase>Erase All Data</button>
+      <button type="button" class="hdr-lock" data-lock>Logout</button>
+    </div>
+  </header>
+
+  <!-- Sticky Top Live Balance Bar + Navigation Tabs -->
+  <div id="sticky_bar" class="sticky-top" style="display:none">
+    <div id="live_bal_bar" class="live-bal-bar" role="region" aria-label="Live Cash, Bank, and Total Balances">
+      <button type="button" id="bal_cash_btn" class="bal-btn bal-cash" data-t="1" title="View Cash & Savings">
+        <span class="bal-lbl" id="bal_cash_lbl">Cash in Hand</span>
+        <span class="bal-val" id="bal_cash_val">₹0.00</span>
+      </button>
+      <button type="button" id="bal_bank_btn" class="bal-btn bal-bank" data-t="4" title="View Bank & Deposits">
+        <span class="bal-lbl" id="bal_bank_lbl">Bank Balance</span>
+        <span class="bal-val" id="bal_bank_val">₹0.00</span>
+      </button>
+      <button type="button" id="bal_tot_btn" class="bal-btn bal-tot" data-t="6" title="View Cash Book">
+        <span class="bal-lbl" id="bal_tot_lbl">Total Balance</span>
+        <span class="bal-val" id="bal_tot_val">₹0.00</span>
+      </button>
+    </div>
+    <nav id="nav"></nav>
+  </div>
+
+  <!-- Global Status Banner -->
+  <div id="global_banner" style="max-width:980px;margin:8px auto 0;padding:0 12px;display:none"></div>
+
+  <!-- Main Workspace or Login / Registration View -->
+  <main id="app"><div class="m" style="padding:48px 12px;text-align:center">Loading SHG Cash Book…</div></main>
+
+  <!-- Custom Accessible Confirmation Modal -->
+  <div id="dlg" class="dlg-bg" role="dialog" aria-modal="true" aria-labelledby="dlg_title">
+    <div class="dlg-box">
+      <h3 id="dlg_title" style="margin-top:0">Confirm Action</h3>
+      <div id="dlg_txt"></div>
+      <div class="dlg-act">
+        <button type="button" class="g" id="dlg_no">Cancel</button>
+        <button type="button" class="b" id="dlg_yes">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Share Web Link & Install Android App Modal -->
+  <div id="share_dlg" class="dlg-bg" role="dialog" aria-modal="true" aria-labelledby="share_title">
+    <div class="dlg-box">
+      <h3 id="share_title" style="margin-top:0">Share Link &amp; Install Android App</h3>
+      <p class="m" style="margin-top:0;font-size:13px">
+        Share this web link on WhatsApp or Email so any SHG member or bookkeeper can access the application directly:
+      </p>
+      <div class="r" style="margin-bottom:8px">
+        <input id="share_url_inp" type="text" readonly style="font-size:12.5px" aria-label="Shareable Web Link">
+        <button type="button" class="b x" id="share_copy_btn">Copy Web Link</button>
+      </div>
+      <div id="share_copy_msg" style="font-size:12.5px;font-weight:600;color:var(--ok);margin-bottom:10px"></div>
+      <div class="r" style="gap:8px">
+        <a id="share_wa_link" class="b-link wa-btn" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+        <a id="share_mail_link" class="g-link">Share via Email</a>
+      </div>
+      <div class="pwa-box">
+        <strong style="display:block;margin-bottom:4px">Install on Android (Verified Safe Web App)</strong>
+        <span class="m" style="display:block;margin-bottom:8px">
+          Install directly onto your Android Home Screen &amp; App Drawer via Google Chrome—passes all Android security checks with no unknown-source warnings.
+        </span>
+        <button type="button" class="b" id="pwa_install_btn" style="width:100%;display:none">Install Android App Now</button>
+        <div id="pwa_manual_hint" style="font-size:12px;color:var(--fg)">
+          <strong>Android Chrome Steps:</strong> Tap the <strong>⋮ (3-dot menu)</strong> in the top-right corner of Chrome &rarr; tap <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>.
+        </div>
+      </div>
+      <div class="dlg-act">
+        <button type="button" class="g" id="share_close_btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="scan-place.js"></script>
+  <script src="scan.js"></script>
+  <script>
+    // =========================================================================
+    // 1. ON-DEMAND LAZY LOADERS (ZERO RENDER-BLOCKING NETWORK CALLS AT BOOT)
+    // =========================================================================
+    let pdfLibsPromise = null;
+    function ensurePdfLibs() {
+      if (window.jspdf && window.html2canvas) return Promise.resolve();
+      if (pdfLibsPromise) return pdfLibsPromise;
+      const loadScript = src => new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = src;
+        sc.async = true;
+        sc.onload = resolve;
+        sc.onerror = () => reject(new Error('Failed to load ' + src));
+        document.head.appendChild(sc);
+      });
+      pdfLibsPromise = Promise.all([
+        loadScript('lib/jspdf.umd.min.js'),
+        loadScript('lib/html2canvas.min.js')
+      ]).catch(err => {
+        pdfLibsPromise = null;
+        throw err;
+      });
+      return pdfLibsPromise;
+    }
+
+    let bengaliFontLoaded = false;
+    function ensureBengaliFont() {
+      if (bengaliFontLoaded) return;
+      bengaliFontLoaded = true;
+      try {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700&display=swap';
+        link.media = 'print';
+        link.onload = () => { link.media = 'all'; };
+        document.head.appendChild(link);
+      } catch (e) {}
+    }
+
+    // Android install prompt (real manifest.json is linked in <head>)
+    let deferredInstallPrompt = null;
+    let bootDone = false;
+
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (!currentMobile && bootDone) renderAuth();
+      const btn = document.getElementById('pwa_install_btn');
+      if (btn) btn.style.display = 'inline-flex';
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      const btn = document.getElementById('pwa_install_btn');
+      if (btn) btn.style.display = 'none';
+      showBanner('SHG Cash Book app installed on your device!', 'ok');
+    });
+
+    // =========================================================================
+    // 2. INSTANT SYNCHRONOUS LOCAL STORAGE PERSISTENCE
+    // =========================================================================
+    const LAST_MOBILE_KEY = 'shgcb_last_mobile';
+    const LEGACY_LAST_MOBILE_KEY = 'shgcb_last_mobile_v1';
+    const SESSION_KEY = 'shgcb_session';
+    const ACCOUNT_PREFIX = 'shg_cashbook_acct_v6_';
+    const memAccounts = {};
+    let memLastMobile = '';
+    let memSession = '';
+
+    function testStorage() {
+      try {
+        const k = '__shgcb_test__';
+        window.localStorage.setItem(k, '1');
+        const ok = window.localStorage.getItem(k) === '1';
+        window.localStorage.removeItem(k);
+        return ok;
+      } catch (e) { return false; }
+    }
+    let storageAvailable = testStorage();
+
+    // IndexedDB mirror: a second, independent copy of every account on the device.
+    // If the browser clears localStorage but keeps IndexedDB (or the reverse), the account is still found.
+    const IDB_NAME = 'shgcb_store';
+    const IDB_STORE = 'kv';
+    let idbPromise = null;
+    function idb() {
+      if (idbPromise) return idbPromise;
+      idbPromise = new Promise(resolve => {
+        try {
+          if (!window.indexedDB) { resolve(null); return; }
+          const r = indexedDB.open(IDB_NAME, 1);
+          r.onupgradeneeded = () => { try { r.result.createObjectStore(IDB_STORE); } catch (e) {} };
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => resolve(null);
+          r.onblocked = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+      return idbPromise;
+    }
+    async function idbSet(k, v) {
+      try {
+        const db = await idb();
+        if (!db) return;
+        await new Promise(res => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(v, k);
+          tx.oncomplete = res; tx.onerror = res; tx.onabort = res;
+        });
+      } catch (e) {}
+    }
+    async function idbDel(k) {
+      try {
+        const db = await idb();
+        if (!db) return;
+        await new Promise(res => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(k);
+          tx.oncomplete = res; tx.onerror = res; tx.onabort = res;
+        });
+      } catch (e) {}
+    }
+    async function idbAll() {
+      const out = {};
+      try {
+        const db = await idb();
+        if (!db) return out;
+        await new Promise(res => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).openCursor();
+          req.onsuccess = () => {
+            const c = req.result;
+            if (c) { out[c.key] = c.value; c.continue(); } else res();
+          };
+          req.onerror = res;
+        });
+      } catch (e) {}
+      return out;
+    }
+
+    function getLastMobile() {
+      for (const k of [LAST_MOBILE_KEY, LEGACY_LAST_MOBILE_KEY]) {
+        try {
+          const m = window.localStorage.getItem(k);
+          if (m && /^\d{10}$/.test(m)) return m;
+        } catch (e) {}
+        try {
+          const ms = window.sessionStorage.getItem(k);
+          if (ms && /^\d{10}$/.test(ms)) return ms;
+        } catch (e) {}
+      }
+      return /^\d{10}$/.test(memLastMobile) ? memLastMobile : '';
+    }
+
+    function setLastMobile(mobile) {
+      memLastMobile = mobile || '';
+      for (const k of [LAST_MOBILE_KEY, LEGACY_LAST_MOBILE_KEY]) {
+        try {
+          if (mobile) window.localStorage.setItem(k, mobile);
+          else window.localStorage.removeItem(k);
+        } catch (e) {}
+        try {
+          if (mobile) window.sessionStorage.setItem(k, mobile);
+          else window.sessionStorage.removeItem(k);
+        } catch (e) {}
+      }
+      if (mobile) idbSet(LAST_MOBILE_KEY, mobile); else idbDel(LAST_MOBILE_KEY);
+    }
+
+    // "Keep me signed in": the mobile number of the signed-in user is remembered until Logout is tapped.
+    function getSession() {
+      try {
+        const m = window.localStorage.getItem(SESSION_KEY);
+        if (m && /^\d{10}$/.test(m)) return m;
+      } catch (e) {}
+      return /^\d{10}$/.test(memSession) ? memSession : '';
+    }
+    function setSession(mobile) {
+      memSession = mobile || '';
+      try {
+        if (mobile) window.localStorage.setItem(SESSION_KEY, mobile);
+        else window.localStorage.removeItem(SESSION_KEY);
+      } catch (e) {}
+      if (mobile) idbSet(SESSION_KEY, mobile); else idbDel(SESSION_KEY);
+    }
+
+    function readLocalAccount(mobile) {
+      try {
+        const raw = window.localStorage.getItem(ACCOUNT_PREFIX + mobile);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      try {
+        const rawS = window.sessionStorage.getItem(ACCOUNT_PREFIX + mobile);
+        if (rawS) return JSON.parse(rawS);
+      } catch (e) {}
+      return memAccounts[mobile] || null;
+    }
+
+    function writeLocalAccount(mobile, record) {
+      const copy = JSON.parse(JSON.stringify(record));
+      memAccounts[mobile] = copy;
+      try {
+        window.localStorage.setItem(ACCOUNT_PREFIX + mobile, JSON.stringify(record));
+      } catch (e) {}
+      try {
+        window.sessionStorage.setItem(ACCOUNT_PREFIX + mobile, JSON.stringify(record));
+      } catch (e) {}
+      idbSet(ACCOUNT_PREFIX + mobile, copy);
+    }
+
+    // On start-up: copy anything found in IndexedDB back into localStorage / memory
+    async function hydrateFromIdb() {
+      const all = await idbAll();
+      Object.keys(all).forEach(k => {
+        const v = all[k];
+        if (k.indexOf(ACCOUNT_PREFIX) === 0) {
+          const mob = k.slice(ACCOUNT_PREFIX.length);
+          const cur = readLocalAccount(mob);
+          if (!cur || (v && v.updatedAt && (!cur.updatedAt || v.updatedAt > cur.updatedAt))) {
+            memAccounts[mob] = v;
+            try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+          }
+        } else if (k === SESSION_KEY && /^\d{10}$/.test(String(v))) {
+          if (!getSession()) {
+            memSession = String(v);
+            try { window.localStorage.setItem(k, String(v)); } catch (e) {}
+          }
+        } else if (k === LAST_MOBILE_KEY && /^\d{10}$/.test(String(v))) {
+          if (!getLastMobile()) {
+            memLastMobile = String(v);
+            try { window.localStorage.setItem(k, String(v)); } catch (e) {}
+          }
+        }
+      });
+    }
+
+    // PIN is stored as a salted SHA-256 hash (never as plain text) where the browser supports it
+    async function hashPin(mobile, pin) {
+      try {
+        if (window.crypto && window.crypto.subtle && window.TextEncoder) {
+          const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode('shgcb|' + mobile + '|' + pin));
+          return 'h:' + Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch (e) {}
+      return 'p:' + pin;
+    }
+    async function pinMatches(rec, mobile, pin) {
+      const st = String(rec.pin == null ? '' : rec.pin);
+      if (st.indexOf('h:') === 0) {
+        const h = await hashPin(mobile, pin);
+        return h === st;
+      }
+      return st === pin || st === 'p:' + pin;
+    }
+
+    // =========================================================================
+    // 3. BILINGUAL DICTIONARY & CONSTANTS (DEPOSITS BEFORE EXPENSES)
+    // =========================================================================
+    const T = {
+      cbt: ['Cash Book', 'নগদ বহী'],
+      rec: ['DEPOSITS', 'জমা'],
+      pay: ['PAYMENTS', 'খৰছ'],
+      fm: ['For the month of', 'মাহ'],
+      dt: ['Date', 'তাৰিখ'],
+      pt: ['PARTICULARS', 'বিৱৰণ'],
+      lf: ['Ledger Folio', 'খতিয়ান'],
+      cash: ['CASH', 'নগদ'],
+      bank: ['BANK', 'বেংক'],
+      tot: ['TOTAL', 'মুঠ'],
+      ob: ['Opening balance', 'প্ৰাৰম্ভিক জমা'],
+      cl: ['Closing balance', 'সমাপ্তি জমা'],
+      tr: ['Total deposits', 'মুঠ জমা'],
+      tp: ['Total payments', 'মুঠ খৰছ'],
+      sv: ['Member weekly savings', 'সদস্যৰ সাপ্তাহিক সঞ্চয়'],
+      ilr: ['Internal loan repayment', 'আভ্যন্তৰীণ ঋণ পৰিশোধ'],
+      prin: ['Prin.', 'মূলধন'],
+      int: ['Int.', 'সুত'],
+      dayTot: ['Day total', 'দিনৰ মুঠ'],
+      fl: ['Fresh loan to', 'নতুন ঋণ'],
+      cb: ['Cash deposited to bank', 'নগদ বেংকত জমা'],
+      wd: ['Cash withdrawn from bank', 'বেংকৰ পৰা নগদ উত্তোলন'],
+      bl: ['Bank loan repayment (EMI)', 'বেংক ঋণ পৰিশোধ (EMI)'],
+      sh: ['SHG expenses', 'SHG খৰচ'],
+      bc: ['Bank charges', 'বেংক মাচুল'],
+      vc: ['VO contribution', 'VO অৱদান'],
+      vr: ['VO loan repayment', 'VO ঋণ পৰিশোধ'],
+      ox: ['Other expense', 'অন্যান্য খৰচ'],
+      mc: ['Member collection for bank loan instalment', 'বেংক ঋণৰ কিস্তিৰ বাবে সদস্যৰ সংগ্ৰহ'],
+      rf: ['RF received', 'RF প্ৰাপ্তি'],
+      vl: ['VO loan received', 'VO ঋণ প্ৰাপ্তি'],
+      bi: ['Received from bank interest', 'বেংকৰ সুতৰ পৰা প্ৰাপ্তি'],
+      ilTitle: ['Memberwise Internal Lending Outstanding', 'মাহৰ শেষত সদস্য অনুসৰি আভ্যন্তৰীণ ঋণৰ স্থিতি'],
+      asOn: ['as on', 'তাৰিখলৈ'],
+      totIl: ['Total Internal Lending (End of Month)', 'মুঠ আভ্যন্তৰীণ ঋণ (মাহৰ শেষত)']
+    };
+
+    const MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const MA = ['জানুৱাৰী', 'ফেব্ৰুৱাৰী', 'মাৰ্চ', 'এপ্ৰিল', 'মে’', 'জুন', 'জুলাই', 'আগষ্ট', 'ছেপ্টেম্বৰ', 'অক্টোবৰ', 'নৱেম্বৰ', 'ডিচেম্বৰ'];
+    const EX = ['bl', 'sh', 'bc', 'vc', 'vr', 'ox'];
+    const DP = ['mc', 'rf', 'vl', 'bi'];
+    const TABS = ['Members', 'Savings', 'Repayment', 'Fresh loan', 'Deposits', 'Expenses', 'Cash Book'];
+
+    // =========================================================================
+    // 4. APPLICATION STATE & HELPERS
+    // =========================================================================
+    let currentMobile = null;
+    let currentPin = null;
+    let authMode = 'login'; // 'login' | 'register'
+    let authError = '';
+    let authInfo = '';
+    let tab = 0;
+    let as = false;
+    let dirty = false;
+    let s = null;
+    let repCfg = { mode: 'single', singleYm: '', fromM: 0, fromY: 2026, toM: 0, toY: 2026 };
+
+    const $ = q => document.querySelector(q);
+    const A = x => Math.round((parseFloat(x) || 0) * 100);
+    const fmt = paise => (paise / 100).toFixed(2);
+    const fmtR = paise => '₹' + (paise / 100).toFixed(2);
+    const t = k => T[k][as ? 1 : 0];
+    const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+    const ymStr = (y, m) => `${y}-${String(m + 1).padStart(2, '0')}`;
+    const parseYm = ym => {
+      const [y, m] = (ym || '2026-01').split('-').map(Number);
+      return { y: y || 2026, m: (m || 1) - 1 };
+    };
+    const formatYmLabel = ym => {
+      const { y, m } = parseYm(ym);
+      return `${MN[m]} ${y}`;
+    };
+    const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const mnYm = ym => {
+      const { y, m } = parseYm(ym);
+      return iso(y, m, 1);
+    };
+    const mxYm = ym => {
+      const { y, m } = parseYm(ym);
+      return iso(y, m, new Date(y, m + 1, 0).getDate());
+    };
+    // Strict DD/MM/YY Date Formatter
+    const fd = d => d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : '';
+    // ---- English -> Assamese name transliteration (phonetic, approximate; editable in Members tab) ----
+    const AS_DICT = {
+      das: 'দাস', devi: 'দেৱী', dev: 'দেৱ', bora: 'বৰা', borah: 'বৰা', baruah: 'বৰুৱা', barua: 'বৰুৱা', gogoi: 'গগৈ',
+      hazarika: 'হাজৰিকা', saikia: 'শইকীয়া', kalita: 'কলিতা', nath: 'নাথ', sharma: 'শৰ্মা', deka: 'ডেকা', phukan: 'ফুকন',
+      dutta: 'দত্ত', datta: 'দত্ত', choudhury: 'চৌধুৰী', chowdhury: 'চৌধুৰী', begum: 'বেগম', khatun: 'খাতুন', ali: 'আলী',
+      rani: 'ৰাণী', kumari: 'কুমাৰী', kumar: 'কুমাৰ', bibi: 'বিবি', bharali: 'ভৰালী', neog: 'নেওগ', medhi: 'মেধি',
+      mahanta: 'মহন্ত', rajkhowa: 'ৰাজখোৱা', kakoti: 'কাকতি', barman: 'বৰ্মন', boro: 'বড়ো', rabha: 'ৰাভা', bhuyan: 'ভূঞা',
+      sonowal: 'সোণোৱাল', moran: 'মৰাণ', chetia: 'চেতিয়া', singh: 'সিং', sita: 'সীতা', gita: 'গীতা', rita: 'ৰীতা',
+      mina: 'মীনা', anita: 'অনিতা', sunita: 'সুনীতা', ramesh: 'ৰমেশ', pranab: 'প্ৰণৱ', lakhi: 'লখি', mamoni: 'মামণি',
+      rekha: 'ৰেখা', puja: 'পূজা', pooja: 'পূজা', mala: 'মালা', jyoti: 'জ্যোতি', bina: 'বীণা', smt: 'শ্ৰীমতী', sri: 'শ্ৰী',
+      shri: 'শ্ৰী', chandra: 'চন্দ্ৰ', bimala: 'বিমলা', pranita: 'প্ৰণিতা', nilima: 'নীলিমা', manju: 'মঞ্জু', sabita: 'সবিতা'
+    };
+    const AS_CONS = [['chh', 'ছ'], ['ksh', 'ক্ষ'], ['ng', 'ঙ্গ'], ['nj', 'ঞ্জ'], ['nk', 'ঙ্ক'], ['kh', 'খ'], ['gh', 'ঘ'], ['ch', 'চ'], ['jh', 'ঝ'],
+      ['th', 'থ'], ['dh', 'ধ'], ['ph', 'ফ'], ['bh', 'ভ'], ['sh', 'শ'], ['k', 'ক'], ['g', 'গ'], ['c', 'চ'], ['j', 'জ'], ['t', 'ত'],
+      ['d', 'দ'], ['n', 'ন'], ['p', 'প'], ['b', 'ব'], ['m', 'ম'], ['y', 'য়'], ['r', 'ৰ'], ['l', 'ল'], ['w', 'ৱ'], ['v', 'ভ'],
+      ['s', 'স'], ['h', 'হ'], ['z', 'জ'], ['f', 'ফ'], ['q', 'ক'], ['x', 'ক্স']];
+    const AS_VOW = [['aa', 'আ', 'া'], ['ai', 'ঐ', 'ৈ'], ['au', 'ঔ', 'ৌ'], ['ou', 'ঔ', 'ৌ'], ['oi', 'ঐ', 'ৈ'], ['ei', 'ঐ', 'ৈ'],
+      ['ee', 'ঈ', 'ী'], ['ii', 'ঈ', 'ী'], ['oo', 'ঊ', 'ূ'], ['uu', 'ঊ', 'ূ'], ['a', 'অ', ''], ['i', 'ই', 'ি'], ['u', 'উ', 'ু'],
+      ['e', 'এ', 'ে'], ['o', 'ও', 'ো']];
+    function asTranslitWord(w) {
+      const lw = w.toLowerCase();
+      if (AS_DICT[lw]) return AS_DICT[lw];
+      if (!/^[a-z]+$/.test(lw)) return w;
+      const toks = [];
+      let i = 0;
+      while (i < lw.length) {
+        let hit = null;
+        for (const v of AS_VOW) { if (lw.startsWith(v[0], i)) { hit = { t: 'v', s: v[0], i: v[1], d: v[2] }; break; } }
+        if (!hit) { for (const c of AS_CONS) { if (lw.startsWith(c[0], i)) { hit = { t: 'c', s: c[0], g: c[1] }; break; } } }
+        if (!hit) { i++; continue; }
+        toks.push(hit);
+        i += hit.s.length;
+      }
+      const nv = toks.filter(x => x.t === 'v').length;
+      let out = '';
+      toks.forEach((tk, k) => {
+        const prev = toks[k - 1], next = toks[k + 1];
+        if (tk.t === 'c') {
+          out += tk.g;
+          if (next && next.t === 'c') out += '্';
+        } else {
+          const atStart = !prev || prev.t === 'v';
+          let ind = tk.i, dep = tk.d;
+          if (tk.s === 'a' && (!next || nv === 1)) { ind = 'আ'; dep = 'া'; }
+          else if (tk.s === 'i' && !next) { ind = 'ঈ'; dep = 'ী'; }
+          out += atStart ? ind : dep;
+        }
+      });
+      return out;
+    }
+    function asTranslit(name) {
+      return String(name || '').trim().split(/([^A-Za-z]+)/).map(p => /^[A-Za-z]+$/.test(p) ? asTranslitWord(p) : p).join('');
+    }
+    // Member name for the cash book: Assamese mode -> Assamese name (typed, else auto-transliterated)
+    const nm = (m, i) => as
+      ? (m.as || asTranslit(m.n) || 'সদস্য ' + (i + 1))
+      : (m.n || 'Member ' + (i + 1));
+
+    function createEmptyMonth(oc = '', ob = '', memOpen = {}) {
+      return {
+        oc,
+        ob,
+        ot: (oc !== '' || ob !== '') ? fmt(A(oc) + A(ob)) : '',
+        memOpen: { ...memOpen },
+        sv: [{ d: '', a: '' }, { d: '', a: '' }, { d: '', a: '' }, { d: '', a: '' }, { d: '', a: '' }],
+        rp: {},
+        fl: {},
+        L: {}
+      };
+    }
+
+    function createDefaultState(shgName = '') {
+      const now = new Date();
+      const curYm = ymStr(now.getFullYear(), now.getMonth());
+      return {
+        shg: shgName,
+        activeYm: curYm,
+        nid: 3,
+        mem: [
+          { id: 1, n: '', as: '', o: '' },
+          { id: 2, n: '', as: '', o: '' }
+        ],
+        months: {
+          [curYm]: createEmptyMonth('', '', { 1: '', 2: '' })
+        }
+      };
+    }
+
+    function normalizeState(raw) {
+      if (!raw || typeof raw !== 'object') return createDefaultState();
+      const base = createDefaultState(raw.shg || '');
+      base.nid = Number(raw.nid) || 3;
+      base.mem = Array.isArray(raw.mem) && raw.mem.length
+        ? raw.mem.map((m, idx) => ({ id: Number(m.id) || (idx + 1), n: m.n || '', as: m.as || '', asAuto: !!m.asAuto, o: m.o || '' }))
+        : base.mem;
+      base.activeYm = raw.activeYm && /^\d{4}-\d{2}$/.test(raw.activeYm) ? raw.activeYm : base.activeYm;
+      base.months = {};
+      const rawMonths = raw.months && typeof raw.months === 'object' ? raw.months : {};
+      Object.keys(rawMonths).forEach(k => {
+        const rm = rawMonths[k] || {};
+        const em = createEmptyMonth(rm.oc ?? '', rm.ob ?? '', rm.memOpen || {});
+        if (Array.isArray(rm.sv)) {
+          for (let i = 0; i < 5; i++) {
+            if (rm.sv[i]) em.sv[i] = { d: rm.sv[i].d || '', a: rm.sv[i].a || '' };
+          }
+        }
+        em.rp = rm.rp && typeof rm.rp === 'object' ? rm.rp : {};
+        em.fl = rm.fl && typeof rm.fl === 'object' ? rm.fl : {};
+        em.L = rm.L && typeof rm.L === 'object' ? rm.L : {};
+        if (Array.isArray(rm.scan)) em.scan = rm.scan.filter(x => typeof x === 'string');
+        base.months[k] = em;
+      });
+      if (!base.months[base.activeYm]) {
+        const memOpen = {};
+        base.mem.forEach(m => { memOpen[m.id] = m.o || ''; });
+        base.months[base.activeYm] = createEmptyMonth('', '', memOpen);
+      }
+      return base;
+    }
+
+    function activeMonth() {
+      if (!s.months[s.activeYm]) {
+        const memOpen = {};
+        s.mem.forEach(m => { memOpen[m.id] = m.o || ''; });
+        s.months[s.activeYm] = createEmptyMonth('', '', memOpen);
+      }
+      return s.months[s.activeYm];
+    }
+
+    function getMemOpenVal(M, m) {
+      return M.memOpen && M.memOpen[m.id] !== undefined ? M.memOpen[m.id] : (m.o || '');
+    }
+
+    function getVal(p) {
+      if (p === 'shg') return s.shg;
+      const parts = p.split('.');
+      let o = parts[0] === 'M' ? activeMonth() : s;
+      const start = parts[0] === 'M' ? 1 : 0;
+      for (let i = start; i < parts.length; i++) o = o?.[parts[i]];
+      return o;
+    }
+
+    function setVal(p, v) {
+      dirty = true;
+      if (p === 'shg') { s.shg = v; return; }
+      const parts = p.split('.');
+      let o = parts[0] === 'M' ? activeMonth() : s;
+      const start = parts[0] === 'M' ? 1 : 0;
+      for (let i = start; i < parts.length - 1; i++) {
+        o = o[parts[i]] ?? (o[parts[i]] = {});
+      }
+      o[parts[parts.length - 1]] = v;
+      const memM = p.match(/^mem\.(\d+)\.(n|as)$/);
+      if (memM) {
+        const memO = s.mem[Number(memM[1])];
+        if (memO) {
+          if (memM[2] === 'as') {
+            memO.asAuto = false;
+          } else if (!memO.as || memO.asAuto) {
+            memO.as = asTranslit(v);
+            memO.asAuto = true;
+            const asInp = document.querySelector(`input[data-p="mem.${memM[1]}.as"]`);
+            if (asInp) asInp.value = memO.as;
+          }
+        }
+      }
+      if (p.startsWith('M.memOpen.')) {
+        const mId = Number(parts[2]);
+        const memObj = s.mem.find(x => x.id === mId);
+        if (memObj) memObj.o = v;
+      }
+      if (p === 'M.oc' || p === 'M.ob') {
+        const M = activeMonth();
+        M.ot = fmt(A(M.oc) + A(M.ob));
+      }
+    }
+
+    const I = (p, ty = 'text', x = '') =>
+      `<input data-p="${p}" type="${ty}" value="${esc(getVal(p))}" ${ty === 'number' ? 'inputmode="decimal" step="0.01" min="0" placeholder="₹"' : ''} ${x}>`;
+
+    // DD/MM/YY Date Selector for Active Month
+    const DS = (p, x = '') => {
+      const v = getVal(p) || '';
+      const { y, m } = parseYm(s.activeYm);
+      const n = new Date(y, m + 1, 0).getDate();
+      let o = '<option value="">DD/MM/YY</option>';
+      for (let d = 1; d <= n; d++) {
+        const k = iso(y, m, d);
+        o += `<option value="${k}" ${k === v ? 'selected' : ''}>${fd(k)}</option>`;
+      }
+      return `<select data-p="${p}" ${x}>${o}</select>`;
+    };
+
+    // Mode Selector: Bank loan repayment (bl) defaults to Cash ('c')
+    const DM = { bc: 'b', rf: 'b', vl: 'b', bi: 'b' };
+    const MS = (p, k) => {
+      const v = getVal(p) || DM[k] || 'c';
+      return `<select data-p="${p}"><option value="c" ${v === 'c' ? 'selected' : ''}>Cash</option><option value="b" ${v === 'b' ? 'selected' : ''}>Bank</option></select>`;
+    };
+
+    function switchWorkingMonth(newYm) {
+      if (!newYm || newYm === s.activeYm) return;
+      if (!s.months[newYm]) {
+        const prevKeys = Object.keys(s.months).filter(k => k < newYm).sort();
+        if (prevKeys.length > 0) {
+          const prevRes = analyzeMonth(prevKeys[prevKeys.length - 1]);
+          const memOpen = {};
+          s.mem.forEach(m => { memOpen[m.id] = fmt(prevRes.memberOut[m.id] || 0); });
+          s.months[newYm] = createEmptyMonth(fmt(prevRes.cl.c), fmt(prevRes.cl.b), memOpen);
+        } else {
+          const memOpen = {};
+          s.mem.forEach(m => { memOpen[m.id] = m.o || ''; });
+          s.months[newYm] = createEmptyMonth('', '', memOpen);
+        }
+      }
+      s.activeYm = newYm;
+      const { y, m } = parseYm(newYm);
+      repCfg = { mode: 'single', singleYm: newYm, fromM: m, fromY: y, toM: m, toY: y };
+      dirty = true;
+      view();
+    }
+
+    // =========================================================================
+    // 5. CORE LEDGER ENGINE, VALIDATIONS & TALLY RECONCILIATION
+    // =========================================================================
+    function analyzeMonth(ym, prevMonthResult = null) {
+      const M = s.months[ym] || createEmptyMonth();
+      const f = mnYm(ym);
+      const maxD = mxYm(ym);
+
+      const E = [];
+      const mismatchKeys = new Set();
+      const mismatchReasons = [];
+      const rpErrors = {};
+      const flErrors = {};
+      const wdErrors = {};
+      const expErrors = {};
+      const dateErrors = {};
+      let obMismatchMsg = '';
+
+      const flagMismatch = (srcKey, tabIdx, title, detail) => {
+        if (srcKey) mismatchKeys.add(srcKey);
+        mismatchReasons.push({ srcKey, tabIdx, title, detail });
+      };
+
+      const openC = A(M.oc);
+      const openB = A(M.ob);
+      const openT = openC + openB;
+
+      // Check carryover continuity against previous month if available
+      let expectedPrev = prevMonthResult;
+      if (!expectedPrev) {
+        const earlierKeys = Object.keys(s.months).filter(k => k < ym).sort();
+        if (earlierKeys.length > 0) {
+          expectedPrev = analyzeMonth(earlierKeys[earlierKeys.length - 1]);
+        }
+      }
+      if (expectedPrev && (openC !== expectedPrev.cl.c || openB !== expectedPrev.cl.b)) {
+        obMismatchMsg = `Opening balance (${formatYmLabel(ym)}: Cash ${fmtR(openC)}, Bank ${fmtR(openB)}) does not match previous month (${formatYmLabel(expectedPrev.ym)}) Closing balance (Cash ${fmtR(expectedPrev.cl.c)}, Bank ${fmtR(expectedPrev.cl.b)}).`;
+        flagMismatch('ob', 1, 'Opening Balance Carryover Mismatch', obMismatchMsg);
+      }
+
+      const addEntry = (dt, side, txt, c, b, srcKey, tabIdx, labelForReport) => {
+        if (!c && !b) return;
+        const validDt = Boolean(dt && dt >= f && dt <= maxD);
+        const entry = {
+          dt: validDt ? dt : f,
+          validDt,
+          side,
+          txt,
+          c,
+          b,
+          srcKey,
+          tabIdx,
+          labelForReport: labelForReport || txt,
+          isMismatch: false,
+          i: E.length
+        };
+        if (!validDt) {
+          entry.isMismatch = true;
+          const msg = `Missing or out-of-month date on "${entry.labelForReport}" (${formatYmLabel(ym)}). Select a valid DD/MM/YY date.`;
+          dateErrors[srcKey] = msg;
+          flagMismatch(srcKey, tabIdx, 'Invalid / Missing Entry Date', msg);
+        }
+        E.push(entry);
+        return entry;
+      };
+
+      // 1. Opening Balance (Cash, Bank, Total) on Deposit (R) side
+      if (openC || openB) {
+        const obEntry = addEntry(f, 'R', t('ob'), openC, openB, 'ob', 1, t('ob'));
+        if (obEntry && mismatchKeys.has('ob')) obEntry.isMismatch = true;
+      }
+
+      // 2. Group-level 5-week contributions (Tab 2 -> index 1)
+      (M.sv || []).forEach((w, k) => {
+        const amt = A(w?.a);
+        if (amt > 0) {
+          addEntry(w.d, 'R', `${t('sv')} (W${k + 1})`, amt, 0, `sv:${k}`, 1, `${t('sv')} Week ${k + 1}`);
+        }
+      });
+
+      // 3. Internal Lending Repayments (Tab 3 -> index 2):
+      // Validation 1 (Repayment <= Opening Internal Lending) + Cumulative Same-Day Deposit Entry
+      const sameDayRp = {};
+      const rpDetails = [];
+      s.mem.forEach((m, i) => {
+        const mName = nm(m, i);
+        const openIl = A(getMemOpenVal(M, m));
+        const r = M.rp[m.id] || {};
+        const pPaid = A(r.p);
+        const iPaid = A(r.i);
+
+        if (pPaid > openIl) {
+          const msg = `Outstanding Internal lending is less than the amount entered. (${mName}: Opening ${fmtR(openIl)}, Principal entered ${fmtR(pPaid)})`;
+          rpErrors[m.id] = msg;
+          flagMismatch(`rp:${m.id}`, 2, `Excess Repayment — ${mName}`, msg);
+        }
+
+        if (pPaid > 0 || iPaid > 0) {
+          const validDt = Boolean(r.d && r.d >= f && r.d <= maxD);
+          const dKey = validDt ? r.d : f;
+          if (!validDt) {
+            const dMsg = `Missing or invalid date for ${mName}'s repayment.`;
+            dateErrors[`rp:${m.id}`] = dMsg;
+            flagMismatch(`rp:${m.id}`, 2, `Missing Date — ${mName} Repayment`, dMsg);
+          }
+          if (!sameDayRp[dKey]) {
+            sameDayRp[dKey] = { dt: dKey, validDt: true, p: 0, i: 0, count: 0, hasErr: false, list: [] };
+          }
+          sameDayRp[dKey].p += pPaid;
+          sameDayRp[dKey].i += iPaid;
+          sameDayRp[dKey].count += 1;
+          sameDayRp[dKey].list.push({ name: mName, p: pPaid, i: iPaid });
+          if (!validDt) sameDayRp[dKey].validDt = false;
+          if (rpErrors[m.id] || !validDt) sameDayRp[dKey].hasErr = true;
+        }
+      });
+
+      Object.values(sameDayRp).forEach(grp => {
+        const totAmt = grp.p + grp.i;
+        if (totAmt > 0) {
+          const detailLabel = t('ilr');
+          const entry = addEntry(grp.dt, 'R', detailLabel, totAmt, 0, `rp_day:${grp.dt}`, 2, `${t('ilr')} (${fd(grp.dt)})`);
+          if (entry && (grp.hasErr || !grp.validDt)) entry.isMismatch = true;
+          if (entry) {
+            // Detail lines: each member with Principal / Interest split (+ day total when several members)
+            const lines = grp.list.map(x => `${x.name}: ${t('prin')} ${fmt(x.p)} + ${t('int')} ${fmt(x.i)}`);
+            if (grp.list.length > 1) lines.push(`${t('dayTot')}: ${t('prin')} ${fmt(grp.p)} + ${t('int')} ${fmt(grp.i)}`);
+            rpDetails.push({ parent: entry, lines });
+          }
+        }
+      });
+
+      // 4. Fresh Loans Issued (Tab 4 -> index 3)
+      s.mem.forEach((m, i) => {
+        const mName = nm(m, i);
+        const q = M.fl[m.id] || {};
+        const flAmt = A(q.a);
+        if (flAmt > 0) {
+          addEntry(q.d, 'P', `${t('fl')} - ${mName}`, flAmt, 0, `fl:${m.id}`, 3, `${t('fl')} - ${mName}`);
+        }
+      });
+
+      // 5. Deposits (Tab 5 -> index 4) & Expenses (Tab 6 -> index 5)
+      // 'bl' (Bank loan EMI) defaults to 'c' (Cash in hand); 'bc', 'rf', 'vl', 'bi' default to 'b' (Bank)
+      const descTxt = (k, e) => t(k) + (e.t ? ' - ' + e.t : '');
+      EX.concat(DP).forEach(k => {
+        (M.L[k] || []).forEach((e, idx) => {
+          const a = A(e?.a);
+          if (a <= 0) return;
+          const isBank = (k === 'bi') ? true : ((e.m || DM[k] || 'c') === 'b');
+          const isDeposit = DP.includes(k);
+          const tabIdx = isDeposit ? 4 : 5;
+          addEntry(e.d, isDeposit ? 'R' : 'P', descTxt(k, e), isBank ? 0 : a, isBank ? a : 0, `L:${k}:${idx}`, tabIdx, descTxt(k, e));
+        });
+      });
+
+      // Cash Deposited to Bank (Contra — Tab 5 -> index 4)
+      (M.L.cb || []).forEach((e, idx) => {
+        const a = A(e?.a);
+        if (a > 0) {
+          addEntry(e.d, 'R', t('cb'), 0, a, `L:cb:${idx}`, 4, `${t('cb')} (Bank Receipt)`);
+          addEntry(e.d, 'P', t('cb'), a, 0, `L:cb:${idx}`, 4, `${t('cb')} (Cash Payment)`);
+        }
+      });
+
+      // Cash Withdrawn from Bank (Contra — Tab 5 -> index 4)
+      (M.L.wd || []).forEach((e, idx) => {
+        const a = A(e?.a);
+        if (a > 0) {
+          addEntry(e.d, 'R', t('wd'), a, 0, `L:wd:${idx}`, 4, `${t('wd')} (Cash Receipt)`);
+          addEntry(e.d, 'P', t('wd'), 0, a, `L:wd:${idx}`, 4, `${t('wd')} (Bank Payment)`);
+        }
+      });
+
+      // 6. Chronological Sort (Date ascending, Receipts before Payments on same date)
+      const chrono = [...E].sort((a, b) => {
+        if (a.dt !== b.dt) return a.dt < b.dt ? -1 : 1;
+        if (a.side !== b.side) return a.side === 'R' ? -1 : 1;
+        return a.i - b.i;
+      });
+
+      // 7. Date-by-Date Cash & Bank Sufficiency Verification
+      let runCash = 0;
+      let runBank = 0;
+
+      chrono.forEach(entry => {
+        if (entry.side === 'R') {
+          runCash += entry.c;
+          runBank += entry.b;
+        } else {
+          // Check Cash in hand sufficiency on entry.dt
+          if (entry.c > 0 && (runCash - entry.c) < 0) {
+            const avail = Math.max(0, runCash);
+            const deficit = entry.c - avail;
+            entry.isMismatch = true;
+            mismatchKeys.add(entry.srcKey);
+
+            if (entry.srcKey.startsWith('fl:')) {
+              const mId = Number(entry.srcKey.split(':')[1]);
+              const mObj = s.mem.find(x => x.id === mId);
+              const mIdx = s.mem.findIndex(x => x.id === mId);
+              const mName = mObj ? nm(mObj, mIdx) : 'Member';
+              const msg = `Insufficient cash in hand to allow the loan on the date (${fd(entry.dt)}). Available cash in hand on ${fd(entry.dt)}: ${fmtR(avail)}, Fresh loan entered: ${fmtR(entry.c)}, Shortfall: ${fmtR(deficit)}.`;
+              flErrors[mId] = msg;
+              flagMismatch(entry.srcKey, 3, `Cash Shortfall for Loan — ${mName} (${fd(entry.dt)})`, msg);
+            } else {
+              const msg = `Insufficient cash in hand on ${fd(entry.dt)} for "${entry.labelForReport}". Available cash in hand: ${fmtR(avail)}, Entered: ${fmtR(entry.c)}, Shortfall: ${fmtR(deficit)}.`;
+              expErrors[entry.srcKey] = msg;
+              flagMismatch(entry.srcKey, entry.tabIdx, `Cash Shortfall on ${fd(entry.dt)}`, msg);
+            }
+          }
+
+          // Check Bank balance sufficiency on entry.dt
+          if (entry.b > 0 && (runBank - entry.b) < 0) {
+            const avail = Math.max(0, runBank);
+            const deficit = entry.b - avail;
+            entry.isMismatch = true;
+            mismatchKeys.add(entry.srcKey);
+
+            if (entry.srcKey.startsWith('L:wd:')) {
+              const idx = Number(entry.srcKey.split(':')[2]);
+              const msg = `Insufficient bank balance to allow the withdrawal on the date (${fd(entry.dt)}). Available bank balance on ${fd(entry.dt)}: ${fmtR(avail)}, Withdrawal entered: ${fmtR(entry.b)}, Shortfall: ${fmtR(deficit)}.`;
+              wdErrors[idx] = msg;
+              flagMismatch(entry.srcKey, 4, `Bank Shortfall on Withdrawal (${fd(entry.dt)})`, msg);
+            } else {
+              const msg = `Insufficient bank balance on ${fd(entry.dt)} for "${entry.labelForReport}". Available bank balance: ${fmtR(avail)}, Entered: ${fmtR(entry.b)}, Shortfall: ${fmtR(deficit)}.`;
+              expErrors[entry.srcKey] = msg;
+              flagMismatch(entry.srcKey, entry.tabIdx, `Bank Shortfall on ${fd(entry.dt)}`, msg);
+            }
+          }
+
+          runCash -= entry.c;
+          runBank -= entry.b;
+        }
+      });
+
+      // 7b. Detail rows (no amounts) under each day's internal loan repayment entry
+      rpDetails.forEach(rd => {
+        rd.lines.forEach((ln, k) => {
+          E.push({
+            dt: rd.parent.dt,
+            validDt: rd.parent.validDt,
+            side: 'R',
+            txt: ln,
+            c: 0,
+            b: 0,
+            srcKey: rd.parent.srcKey,
+            tabIdx: 2,
+            labelForReport: ln,
+            isMismatch: rd.parent.isMismatch,
+            det: true,
+            i: rd.parent.i + (k + 1) / 1000
+          });
+        });
+      });
+
+      // 8. Partition into Deposits (R) and Payments (P)
+      E.sort((a, b) => (a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : a.i - b.i));
+      const R = E.filter(e => e.side === 'R');
+      const P = E.filter(e => e.side === 'P');
+      [R, P].forEach(arr => arr.forEach((e, i) => { e.nd = i > 0 && e.dt !== arr[i - 1].dt; }));
+
+      const sumCol = (arr, k) => arr.reduce((acc, e) => acc + e[k], 0);
+      const tr = { c: sumCol(R, 'c'), b: sumCol(R, 'b') };
+      const tp = { c: sumCol(P, 'c'), b: sumCol(P, 'b') };
+      const cl = { c: tr.c - tp.c, b: tr.b - tp.b };
+      const curRec = { c: tr.c - openC, b: tr.b - openB };
+
+      // 9. Memberwise End-of-Month Internal Lending Reconciliation
+      const memberOut = {};
+      let totIlOpen = 0, totIlRepaid = 0, totIlFresh = 0, totIlClose = 0;
+      s.mem.forEach(m => {
+        const oAmt = A(getMemOpenVal(M, m));
+        const pAmt = A(M.rp[m.id]?.p);
+        const fAmt = A(M.fl[m.id]?.a);
+        const cAmt = oAmt - pAmt + fAmt;
+        memberOut[m.id] = cAmt;
+        totIlOpen += oAmt;
+        totIlRepaid += pAmt;
+        totIlFresh += fAmt;
+        totIlClose += cAmt;
+      });
+
+      const ilTally = {
+        open: totIlOpen,
+        repaid: totIlRepaid,
+        fresh: totIlFresh,
+        close: totIlClose,
+        tallied: (totIlOpen + totIlFresh - totIlRepaid === totIlClose) && s.mem.every(m => memberOut[m.id] >= 0)
+      };
+
+      const horizontalOk = (openC + curRec.c === tr.c)
+        && (openB + curRec.b === tr.b)
+        && (tr.c + tr.b - (tp.c + tp.b) === cl.c + cl.b);
+
+      const isTallied = mismatchReasons.length === 0 && cl.c >= 0 && cl.b >= 0 && ilTally.tallied && horizontalOk;
+
+      return {
+        ym,
+        R,
+        P,
+        open: { c: openC, b: openB, t: openT },
+        curRec,
+        tr,
+        tp,
+        cl,
+        memberOut,
+        ilTally,
+        mismatchKeys,
+        mismatchReasons,
+        rpErrors,
+        flErrors,
+        wdErrors,
+        expErrors,
+        dateErrors,
+        obMismatchMsg,
+        isTallied
+      };
+    }
+
+    // =========================================================================
+    // 6. MODALS, BANNER & SHARE LINK UTILITIES
+    // =========================================================================
+    function showBanner(msg, type = 'ok') {
+      const b = $('#global_banner');
+      if (!b) return;
+      b.style.display = 'block';
+      b.innerHTML = `<div class="${type === 'err' ? 'err-box' : 'ok-box'}" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span>${esc(msg)}</span>
+        <button type="button" class="g" style="padding:3px 9px;min-height:28px;font-size:12px" onclick="document.getElementById('global_banner').style.display='none'">✕</button>
+      </div>`;
+    }
+
+    function askConfirm(title, message, confirmLabel, isDanger, onConfirm) {
+      const dlg = $('#dlg');
+      $('#dlg_title').textContent = title;
+      $('#dlg_txt').textContent = message;
+      const yesBtn = $('#dlg_yes');
+      yesBtn.textContent = confirmLabel || 'Confirm';
+      yesBtn.className = isDanger ? 'danger' : 'b';
+      const close = () => { dlg.classList.remove('open'); };
+      $('#dlg_no').onclick = close;
+      yesBtn.onclick = () => { close(); onConfirm(); };
+      dlg.classList.add('open');
+    }
+
+    function openShareModal() {
+      const dlg = $('#share_dlg');
+      let url = window.SHG_SHARE_URL || window.location.href;
+      if (/^(file|blob|about|data):/i.test(url)) url = '';
+      const inp = $('#share_url_inp');
+      const copyMsg = $('#share_copy_msg');
+      const waLink = $('#share_wa_link');
+      const mailLink = $('#share_mail_link');
+      const pwaBtn = $('#pwa_install_btn');
+
+      if (inp) inp.value = url || '(web link not set in this installed app)';
+      if (copyMsg) copyMsg.textContent = '';
+      if (pwaBtn) pwaBtn.style.display = deferredInstallPrompt ? 'inline-flex' : 'none';
+
+      const shgLabel = (s && s.shg) ? `${s.shg} - ` : '';
+      const shareText = url
+        ? `${shgLabel}SHG Cash Book Web App\nAccess & maintain your Self Help Group Cash Book directly from this link:\n${url}`
+        : `${shgLabel}SHG Cash Book app - ask your SHG coordinator for the app / web link.`;
+      if (waLink) waLink.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+      if (mailLink) mailLink.href = `mailto:?subject=${encodeURIComponent(shgLabel + 'SHG Cash Book Web App')}&body=${encodeURIComponent(shareText)}`;
+
+      dlg.classList.add('open');
+    }
+
+    $('#share_close_btn').onclick = () => $('#share_dlg').classList.remove('open');
+    $('#share_copy_btn').onclick = () => {
+      const inp = $('#share_url_inp');
+      if (!inp) return;
+      inp.select();
+      inp.setSelectionRange(0, 99999);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      if (!ok && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(inp.value).catch(() => {});
+      }
+      $('#share_copy_msg').textContent = '✓ Web link copied! Ready to paste in WhatsApp or Email.';
+    };
+    $('#pwa_install_btn').onclick = async () => {
+      if (!deferredInstallPrompt) { openShareModal(); return; }
+      deferredInstallPrompt.prompt();
+      try { await deferredInstallPrompt.userChoice; } catch (e) {}
+      deferredInstallPrompt = null;
+      $('#pwa_install_btn').style.display = 'none';
+    };
+
+    // =========================================================================
+    // 7. INSTANT TWO-OPTION LOGIN & REGISTRATION SCREEN
+    // =========================================================================
+    function openAccount(mob, rec, msg) {
+      currentMobile = mob;
+      currentPin = rec.pin;
+      s = normalizeState(rec.data);
+      const { y, m } = parseYm(s.activeYm);
+      repCfg = { mode: 'single', singleYm: s.activeYm, fromM: m, fromY: y, toM: m, toY: y };
+      dirty = false;
+      tab = SCAN_TAB;
+      authError = '';
+      authInfo = '';
+      scan.resume();
+      view();
+      if (msg) showBanner(msg, 'ok');
+    }
+
+    function renderAuth() {
+      $('#hdr').style.display = 'none';
+      $('#sticky_bar').style.display = 'none';
+      $('#global_banner').style.display = 'none';
+
+      const lastMob = getLastMobile();
+      const infoHtml = authInfo ? `<div class="ok-box">${esc(authInfo)}</div>` : '';
+
+      if (authMode === 'login') {
+        $('#app').innerHTML = `
+          <div class="auth-wrap">
+            <div class="card card-emerald" style="padding:22px">
+              <div class="auth-badge" aria-hidden="true">SHG</div>
+              <h2 style="text-align:center;margin-bottom:2px">SHG Cash Book</h2>
+              <p class="m" style="text-align:center;margin-top:0;margin-bottom:14px;font-size:13px">
+                ${lastMob
+                  ? 'Welcome back! Enter your 4-digit PIN to open your Cash Book.'
+                  : 'Sign in with your 10-digit Mobile Number & 4-Digit PIN.'}
+              </p>
+              ${infoHtml}
+              ${authError ? `<div class="err-box">${esc(authError)}</div>` : ''}
+              <form id="login_form">
+                <div class="fg" style="margin-bottom:12px">
+                  <label for="login_mob">Mobile Number (10 digits)</label>
+                  <input id="login_mob" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" value="${esc(lastMob)}" placeholder="Enter 10-digit mobile number" autocomplete="username" required ${lastMob ? '' : 'autofocus'}>
+                </div>
+                <div class="fg" style="margin-bottom:12px">
+                  <label for="login_pin">4-Digit PIN</label>
+                  <input id="login_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="current-password" required ${lastMob ? 'autofocus' : ''}>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer">
+                  <input id="login_keep" type="checkbox" checked style="width:auto;min-width:0"> Keep me signed in on this device
+                </label>
+                <button type="submit" class="b" style="width:100%">Login</button>
+              </form>
+
+              <div class="auth-divider"></div>
+              <button type="button" class="switch-cta" data-go-register>
+                Not an existing user? Register
+              </button>
+
+              <div class="auth-util-row">
+                <button type="button" class="g" data-restore-acct>Restore account from backup file</button>
+                <input type="file" id="restore_acct_file" accept=".json,application/json" style="display:none">
+              </div>
+              <p class="m" style="font-size:11.5px;text-align:center;margin:8px 0 0">
+                Your account and Cash Book are saved on this device. Changed phone or forgot PIN? Use your backup file.
+              </p>
+              <div class="auth-util-row">
+                <button type="button" class="g" data-share>Share Web Link</button>
+                ${deferredInstallPrompt ? '<button type="button" class="g" data-install-app>Install Android App</button>' : ''}
+              </div>
+            </div>
+          </div>
+        `;
+
+        const loginForm = $('#login_form');
+        if (loginForm) {
+          loginForm.onsubmit = async ev => {
+            ev.preventDefault();
+            authError = '';
+            authInfo = '';
+            const mob = ($('#login_mob')?.value || '').trim();
+            const pin = ($('#login_pin')?.value || '').trim();
+            const keep = !!($('#login_keep') && $('#login_keep').checked);
+
+            if (!/^\d{10}$/.test(mob)) {
+              authError = 'Please enter a valid 10-digit mobile number.';
+              renderAuth();
+              return;
+            }
+            if (!/^\d{4}$/.test(pin)) {
+              authError = 'Please enter a valid 4-digit numeric PIN.';
+              renderAuth();
+              return;
+            }
+
+            await Promise.race([hydrateFromIdb(), new Promise(r => setTimeout(r, 1500))]);
+            const existing = readLocalAccount(mob);
+            if (!existing) {
+              authError = 'This mobile number is not registered on this phone/browser. If you registered on another device, tap "Restore account from backup file" below. Otherwise tap "Not an existing user? Register".';
+              renderAuth();
+              return;
+            }
+            if (!(await pinMatches(existing, mob, pin))) {
+              authError = 'Incorrect 4-digit PIN. Please try again.';
+              renderAuth();
+              return;
+            }
+            if (String(existing.pin).indexOf('h:') !== 0) {
+              const hp = await hashPin(mob, pin);
+              if (hp.indexOf('h:') === 0) { existing.pin = hp; writeLocalAccount(mob, existing); }
+            }
+
+            setLastMobile(mob);
+            setSession(keep ? mob : '');
+            openAccount(mob, existing, `Logged in as +91 ${mob}. Saved Cash Book data loaded.`);
+          };
+        }
+      } else {
+        $('#app').innerHTML = `
+          <div class="auth-wrap">
+            <div class="card card-blue" style="padding:22px">
+              <div class="auth-badge" aria-hidden="true">SHG</div>
+              <h2 style="text-align:center;margin-bottom:2px">Fresh Registration</h2>
+              <p class="m" style="text-align:center;margin-top:0;margin-bottom:14px;font-size:13px">
+                Register your SHG with a 10-digit mobile number and a 4-digit PIN. You register only once on this device.
+              </p>
+              ${authError ? `<div class="err-box">${esc(authError)}</div>` : ''}
+              <form id="register_form">
+                <div class="fg" style="margin-bottom:11px">
+                  <label for="reg_shg">SHG Name (Optional)</label>
+                  <input id="reg_shg" type="text" placeholder="Enter Name of SHG" autofocus>
+                </div>
+                <div class="fg" style="margin-bottom:11px">
+                  <label for="reg_mob">10-Digit Mobile Number</label>
+                  <input id="reg_mob" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="Enter 10-digit mobile number" autocomplete="username" required>
+                </div>
+                <div class="r" style="margin:0 0 12px">
+                  <div class="fg">
+                    <label for="reg_pin">Create 4-Digit PIN</label>
+                    <input id="reg_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password" required>
+                  </div>
+                  <div class="fg">
+                    <label for="reg_pin2">Confirm 4-Digit PIN</label>
+                    <input id="reg_pin2" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password" required>
+                  </div>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer">
+                  <input id="reg_keep" type="checkbox" checked style="width:auto;min-width:0"> Keep me signed in on this device
+                </label>
+                <button type="submit" class="b" style="width:100%">Register &amp; Open Cash Book</button>
+              </form>
+
+              <div class="auth-divider"></div>
+              <button type="button" class="switch-cta" data-go-login>
+                Already registered? Back to Login
+              </button>
+            </div>
+          </div>
+        `;
+
+        const regForm = $('#register_form');
+        if (regForm) {
+          regForm.onsubmit = async ev => {
+            ev.preventDefault();
+            authError = '';
+            authInfo = '';
+            const shgName = ($('#reg_shg')?.value || '').trim();
+            const mob = ($('#reg_mob')?.value || '').trim();
+            const pin = ($('#reg_pin')?.value || '').trim();
+            const pin2 = ($('#reg_pin2')?.value || '').trim();
+            const keep = !!($('#reg_keep') && $('#reg_keep').checked);
+
+            if (!/^\d{10}$/.test(mob)) {
+              authError = 'Please enter a valid 10-digit mobile number.';
+              renderAuth();
+              return;
+            }
+            if (!/^\d{4}$/.test(pin)) {
+              authError = 'Please create a valid 4-digit numeric PIN.';
+              renderAuth();
+              return;
+            }
+            if (pin !== pin2) {
+              authError = 'Create 4-Digit PIN and Confirm 4-Digit PIN do not match.';
+              renderAuth();
+              return;
+            }
+
+            await Promise.race([hydrateFromIdb(), new Promise(r => setTimeout(r, 1500))]);
+            const existing = readLocalAccount(mob);
+            if (existing) {
+              authError = 'This 10-digit mobile number is already registered. Tap "Already registered? Back to Login" below.';
+              renderAuth();
+              return;
+            }
+
+            const hp = await hashPin(mob, pin);
+            const rec = {
+              mobile: mob,
+              pin: hp,
+              data: createDefaultState(shgName),
+              updatedAt: new Date().toISOString()
+            };
+            writeLocalAccount(mob, rec);
+            setLastMobile(mob);
+            setSession(keep ? mob : '');
+            openAccount(mob, rec, `Registration successful for +91 ${mob}! Welcome to your SHG Cash Book.`);
+            if (!storageAvailable) {
+              showBanner('Warning: this browser is blocking storage (private/incognito mode?). Your login and entries may be lost when you close it. Open the link in a normal browser window, and download a Backup regularly.', 'err');
+            }
+          };
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. MAIN WORKSPACE VIEW (7 TABS — DEPOSITS BEFORE EXPENSES)
+    // =========================================================================
+    function view() {
+      if (!currentMobile) {
+        renderAuth();
+        return;
+      }
+
+      $('#hdr').style.display = 'flex';
+      $('#sticky_bar').style.display = 'block';
+      $('#shg').value = s.shg;
+      $('#user_badge').textContent = `+91 ${currentMobile}`;
+
+      const res = analyzeMonth(s.activeYm);
+      const tabHasErr = {
+        1: res.mismatchKeys.has('ob') || [0, 1, 2, 3, 4].some(k => res.mismatchKeys.has(`sv:${k}`)),
+        2: Object.keys(res.rpErrors).length > 0 || s.mem.some(m => res.mismatchKeys.has(`rp:${m.id}`)),
+        3: Object.keys(res.flErrors).length > 0 || s.mem.some(m => res.mismatchKeys.has(`fl:${m.id}`)),
+        4: [...DP, 'cb', 'wd'].some(k => (activeMonth().L[k] || []).some((_, idx) => res.mismatchKeys.has(`L:${k}:${idx}`))),
+        5: EX.some(k => (activeMonth().L[k] || []).some((_, idx) => res.mismatchKeys.has(`L:${k}:${idx}`))),
+        6: !res.isTallied
+      };
+
+      $('#nav').innerHTML = `<button type="button" class="${tab === SCAN_TAB ? 'on' : ''}" data-t="${SCAN_TAB}">Scan photos</button>` + TABS.map((x, i) =>
+        `<button type="button" class="${i === tab ? 'on' : ''}" data-t="${i}">${i + 1}. ${x}${tabHasErr[i] ? '<span class="err-dot" title="Mismatch / Validation Alert"></span>' : ''}</button>`
+      ).join('');
+
+      const M = activeMonth();
+      const { y: curY, m: curM } = parseYm(s.activeYm);
+      const wrap = (hd, rows, cls = '') => `<div style="overflow-x:auto"><table class="tb ${cls}"><tr>${hd.map(x => `<th>${x}</th>`).join('')}</tr>${rows}</table></div>`;
+      let h = '';
+
+      if (tab === SCAN_TAB) h = scan.html();
+
+      // TAB 1: Members & Opening Internal Lending
+      if (tab === 0) {
+        h = `<div class="card card-amber">
+          <div class="sec-title">
+            <h3 style="margin:0">Members &amp; opening internal lending</h3>
+            <span class="sec-badge badge-amber">${formatYmLabel(s.activeYm)}</span>
+          </div>`
+          + wrap(
+            ['#', 'Name (English)', 'Name (Assamese, auto-filled for PDF - edit if needed)', 'Opening internal lending ₹', ''],
+            s.mem.map((m, i) => {
+              if (M.memOpen[m.id] === undefined) M.memOpen[m.id] = m.o || '';
+              return `<tr>
+                <td>${i + 1}</td>
+                <td>${I(`mem.${i}.n`, 'text', 'placeholder="Name"')}</td>
+                <td>${I(`mem.${i}.as`, 'text', 'placeholder="নাম"')}</td>
+                <td>${I(`M.memOpen.${m.id}`, 'number')}</td>
+                <td><button type="button" class="g" data-del="${i}" aria-label="Delete member">✕</button></td>
+              </tr>`;
+            }).join(''),
+            'tb-amber'
+          )
+          + `<p style="margin:10px 0 4px"><button type="button" class="b" data-add>+ Add member</button> <button type="button" class="g" data-fillas>Auto-fill Assamese names</button></p>`
+          + `<p class="m" style="margin:6px 0 0">Total opening internal lending: <strong id="op_il_tot" style="color:var(--amber)">${fmtR(s.mem.reduce((a, m) => a + A(getMemOpenVal(M, m)), 0))}</strong></p>
+        </div>`;
+      }
+
+      // TAB 2: Month & Year, Opening Balance (Cash, Bank, Total) & 5-Week Group Contributions
+      if (tab === 1) {
+        const obErr = res.mismatchKeys.has('ob');
+        const svDateErrs = [0, 1, 2, 3, 4].map(k => res.dateErrors[`sv:${k}`]).filter(Boolean);
+        h = `<div class="card card-amber ${obErr ? 'err-card' : ''}" id="ob_card">
+          <div class="sec-title">
+            <h3 style="margin:0">Cash book month &amp; year</h3>
+            <span class="sec-badge badge-amber">Opening Balances</span>
+          </div>
+          <div class="r">
+            <select id="sel_m" aria-label="Month">${MN.map((x, i) => `<option value="${i}" ${i === curM ? 'selected' : ''}>${x}</option>`).join('')}</select>
+            <input id="sel_y" type="number" step="1" min="2000" max="2099" value="${curY}" aria-label="Year">
+          </div>
+          <h3 style="margin-top:10px">Opening balance ${obErr ? '<span class="mm-badge">MISMATCH</span>' : ''}</h3>
+          <div id="ob_err_box">${obErr ? `<div class="err-box">${esc(res.obMismatchMsg)} <button type="button" class="b" style="margin-left:8px;padding:4px 10px;min-height:28px;font-size:12px" data-sync-ob>Sync Opening from Previous Month</button></div>` : ''}</div>
+          <div class="r">
+            <div class="fg"><label>Cash (₹)</label>${I('M.oc', 'number', `placeholder="Cash ₹" ${obErr ? 'class="inv"' : ''}`)}</div>
+            <div class="fg"><label>Bank (₹)</label>${I('M.ob', 'number', `placeholder="Bank ₹" ${obErr ? 'class="inv"' : ''}`)}</div>
+            <div class="fg"><label>Total (₹)</label><input id="ob_tot" type="text" readonly style="font-weight:700"></div>
+          </div>
+        </div>
+        <div class="card card-emerald">
+          <div class="sec-title">
+            <h3 style="margin:0">Weekly member contributions (Group level, 5 weeks)</h3>
+            <span class="sec-badge badge-emerald">Cash Savings</span>
+          </div>
+          <small class="m">Record up to 5 weekly group-level contributions for ${formatYmLabel(s.activeYm)} (Date DD/MM/YY &amp; Amount ₹ only)</small>
+          <div id="sv_err_box">${svDateErrs.length ? `<div class="err-box">${svDateErrs.map(e => esc(e)).join('<br>')}</div>` : ''}</div>
+          ${wrap(
+            ['Week', 'Date (DD/MM/YY)', 'Amount (₹)'],
+            [0, 1, 2, 3, 4].map(k => {
+              const rowErr = res.mismatchKeys.has(`sv:${k}`);
+              return `<tr class="${rowErr ? 'err-row' : ''}" id="row_sv_${k}">
+                <td><strong>Week ${k + 1}</strong> ${rowErr ? '<span class="mm-badge">MISMATCH</span>' : ''}</td>
+                <td>${DS(`M.sv.${k}.d`, rowErr ? 'class="inv"' : '')}</td>
+                <td>${I(`M.sv.${k}.a`, 'number')}</td>
+              </tr>`;
+            }).join(''),
+            'tb-emerald'
+          )}
+          <p class="m" style="margin:8px 0 0;font-weight:700">Total weekly contributions: <span id="gsv_tot" style="color:var(--emerald)">₹0.00</span></p>
+        </div>`;
+      }
+
+      // TAB 3: Internal Lending Repayment (Validation 1 + Cumulative Same-Day Entry)
+      if (tab === 2) {
+        const rpMsgs = [
+          ...Object.values(res.rpErrors),
+          ...s.mem.map(m => res.dateErrors[`rp:${m.id}`]).filter(Boolean)
+        ];
+        h = `<div class="card card-amber">
+          <div class="sec-title">
+            <h3 style="margin:0">Internal lending repayment</h3>
+            <span class="sec-badge badge-amber">${formatYmLabel(s.activeYm)}</span>
+          </div>`
+          + `<div id="rp_err_box" class="${rpMsgs.length ? 'err-box' : ''}">${rpMsgs.map(e => esc(e)).join('<br>')}</div>`
+          + wrap(
+            ['Member', 'Opening ₹', 'Date (DD/MM/YY)', 'Principal ₹', 'Interest ₹', 'Total paid', 'Outstanding'],
+            s.mem.map((m, i) => {
+              const hasRpErr = !!res.rpErrors[m.id];
+              const hasDtErr = !!res.dateErrors[`rp:${m.id}`];
+              const rowErr = hasRpErr || hasDtErr;
+              return `<tr class="${rowErr ? 'err-row' : ''}" id="row_rp_${m.id}">
+                <td>${esc(nm(m, i))}${rowErr ? '<span class="mm-badge">MISMATCH</span>' : ''}</td>
+                <td>${(A(getMemOpenVal(M, m)) / 100).toFixed(2)}</td>
+                <td>${DS(`M.rp.${m.id}.d`, hasDtErr ? 'class="inv"' : '')}</td>
+                <td>${I(`M.rp.${m.id}.p`, 'number', hasRpErr ? 'class="inv"' : '')}</td>
+                <td>${I(`M.rp.${m.id}.i`, 'number')}</td>
+                <td data-o="${m.id}" data-k="t"></td>
+                <td data-o="${m.id}" data-k="r"></td>
+              </tr>`;
+            }).join(''),
+            'tb-amber'
+          )
+          + `</div>`;
+      }
+
+      // TAB 4: Fresh Loans Issued (Validation 2: Cash-in-Hand Check on Date DD/MM/YY)
+      if (tab === 3) {
+        const flMsgs = [
+          ...Object.values(res.flErrors),
+          ...s.mem.map(m => res.dateErrors[`fl:${m.id}`]).filter(Boolean)
+        ];
+        h = `<div class="card card-teal">
+          <div class="sec-title">
+            <h3 style="margin:0">Fresh loans issued</h3>
+            <span class="sec-badge badge-teal">${formatYmLabel(s.activeYm)}</span>
+          </div>`
+          + `<div id="fl_err_box" class="${flMsgs.length ? 'err-box' : ''}">${flMsgs.map(e => esc(e)).join('<br>')}</div>`
+          + wrap(
+            ['Member', 'Opening ₹', 'Date (DD/MM/YY)', 'New loan ₹', 'Total outstanding'],
+            s.mem.map((m, i) => {
+              const hasFlErr = !!res.flErrors[m.id];
+              const hasDtErr = !!res.dateErrors[`fl:${m.id}`];
+              const rowErr = hasFlErr || hasDtErr;
+              return `<tr class="${rowErr ? 'err-row' : ''}" id="row_fl_${m.id}">
+                <td>${esc(nm(m, i))}${rowErr ? '<span class="mm-badge">MISMATCH</span>' : ''}</td>
+                <td>${(A(getMemOpenVal(M, m)) / 100).toFixed(2)}</td>
+                <td>${DS(`M.fl.${m.id}.d`, hasDtErr ? 'class="inv"' : '')}</td>
+                <td>${I(`M.fl.${m.id}.a`, 'number', hasFlErr ? 'class="inv"' : '')}</td>
+                <td data-o="${m.id}" data-k="f"></td>
+              </tr>`;
+            }).join(''),
+            'tb-teal'
+          )
+          + `</div>`;
+      }
+
+      // TAB 5 (Deposits — BEFORE Expenses) & TAB 6 (Expenses — AFTER Deposits)
+      if (tab === 4 || tab === 5) {
+        const isDepositsTab = tab === 4;
+        const cardAccent = isDepositsTab ? 'card-blue' : 'card-rose';
+        const tblAccent = isDepositsTab ? 'tb-blue' : 'tb-rose';
+        const badgeAccent = isDepositsTab ? 'badge-blue' : 'badge-rose';
+
+        h = `<div class="sec-title">
+          <h3 style="margin:0">${isDepositsTab ? 'Other deposits &amp; contra entries' : 'Expenses (Bank loan repayment defaults to Cash in hand)'}</h3>
+          <span class="sec-badge ${badgeAccent}">${formatYmLabel(s.activeYm)}</span>
+        </div>`;
+
+        (isDepositsTab ? [...DP, 'cb', 'wd'] : EX).forEach(k => {
+          const L = M.L[k] || (M.L[k] = []);
+          const ct = k === 'cb' || k === 'wd';
+          const isBankInterest = k === 'bi';
+          const catErrs = [];
+          L.forEach((_, idx) => {
+            const sk = `L:${k}:${idx}`;
+            if (k === 'wd' && res.wdErrors[idx]) catErrs.push(res.wdErrors[idx]);
+            if (res.expErrors[sk]) catErrs.push(res.expErrors[sk]);
+            if (res.dateErrors[sk]) catErrs.push(res.dateErrors[sk]);
+          });
+
+          const headers = isBankInterest
+            ? ['Date (DD/MM/YY)', 'Amount ₹', 'Details', '']
+            : ['Date (DD/MM/YY)', 'Amount ₹', ct ? '' : 'Cash / Bank', 'Details', ''];
+
+          h += `<div class="card ${cardAccent}"><b>${t(k)}</b>${ct ? ' <small>(contra entry is made automatically)</small>' : (isBankInterest ? ' <small>(posts to Bank &amp; Total on Deposit side)</small>' : '')}`
+            + `<div id="err_cat_${k}" class="${catErrs.length ? 'err-box' : ''}">${catErrs.map(e => esc(e)).join('<br>')}</div>`
+            + (L.length ? wrap(
+              headers,
+              L.map((e, i) => {
+                const sk = `L:${k}:${i}`;
+                const hasAmtErr = (k === 'wd' && !!res.wdErrors[i]) || !!res.expErrors[sk];
+                const hasDtErr = !!res.dateErrors[sk];
+                const rowErr = hasAmtErr || hasDtErr;
+                return `<tr class="${rowErr ? 'err-row' : ''}" id="row_L_${k}_${i}">
+                  <td>${DS(`M.L.${k}.${i}.d`, hasDtErr ? 'class="inv"' : '')}</td>
+                  <td>${I(`M.L.${k}.${i}.a`, 'number', hasAmtErr ? 'class="inv"' : '')}${rowErr ? '<span class="mm-badge">MISMATCH</span>' : ''}</td>
+                  ${isBankInterest ? '' : `<td>${ct ? '' : MS(`M.L.${k}.${i}.m`, k)}</td>`}
+                  <td>${I(`M.L.${k}.${i}.t`, 'text', 'placeholder="Details"')}</td>
+                  <td><button type="button" class="g" data-rm="${k}.${i}" aria-label="Remove entry">✕</button></td>
+                </tr>`;
+              }).join(''),
+              tblAccent
+            ) : '')
+            + `<button type="button" class="g" data-ad="${k}" style="margin-top:6px">+ Add entry</button></div>`;
+        });
+      }
+
+      // TAB 7: Cash Book Generation, Tally Verification & Export
+      if (tab === 6) {
+        const availKeys = Object.keys(s.months).sort();
+        if (!availKeys.includes(s.activeYm)) availKeys.push(s.activeYm);
+        availKeys.sort();
+        if (!repCfg.singleYm || !availKeys.includes(repCfg.singleYm)) repCfg.singleYm = s.activeYm;
+
+        const periodSpan = (repCfg.toY - repCfg.fromY) * 12 + (repCfg.toM - repCfg.fromM) + 1;
+        let periodErr = '';
+        if (repCfg.mode === 'period') {
+          if (periodSpan <= 0) periodErr = 'End month/year must be the same as or later than Start month/year.';
+          else if (periodSpan > 6) periodErr = 'Maximum period selection is limited to 6 months in a single output.';
+        }
+
+        h = `<div class="card card-emerald">
+          <div class="sec-title">
+            <h3 style="margin:0">Generate Cash Book</h3>
+            <span class="sec-badge badge-emerald">Ledger &amp; Export</span>
+          </div>
+          <div class="row2">
+            <label style="font-weight:600;cursor:pointer"><input type="radio" name="rep_mode" value="single" ${repCfg.mode === 'single' ? 'checked' : ''}> Single Month</label>
+            <label style="font-weight:600;cursor:pointer"><input type="radio" name="rep_mode" value="period" ${repCfg.mode === 'period' ? 'checked' : ''}> Period (Up to 6 Months)</label>
+          </div>
+          ${repCfg.mode === 'single' ? `
+            <div class="r" style="max-width:360px">
+              <div class="fg">
+                <label>Select Month &amp; Year</label>
+                <select id="rep_single_ym">
+                  ${availKeys.map(k => `<option value="${k}" ${k === repCfg.singleYm ? 'selected' : ''}>${formatYmLabel(k)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+          ` : `
+            <div class="r">
+              <div class="fg">
+                <label>From Month</label>
+                <select id="rep_fm">${MN.map((x, i) => `<option value="${i}" ${i === repCfg.fromM ? 'selected' : ''}>${x}</option>`).join('')}</select>
+              </div>
+              <div class="fg">
+                <label>From Year</label>
+                <input id="rep_fy" type="number" step="1" min="2000" max="2099" value="${repCfg.fromY}">
+              </div>
+              <div class="fg">
+                <label>To Month</label>
+                <select id="rep_tm">${MN.map((x, i) => `<option value="${i}" ${i === repCfg.toM ? 'selected' : ''}>${x}</option>`).join('')}</select>
+              </div>
+              <div class="fg">
+                <label>To Year</label>
+                <input id="rep_ty" type="number" step="1" min="2000" max="2099" value="${repCfg.toY}">
+              </div>
+            </div>
+            <small class="m">Selected period: <strong>${periodSpan > 0 ? periodSpan : 0} month(s)</strong> (Maximum 6 months allowed)</small>
+          `}
+          ${periodErr ? `<div class="err-box">${esc(periodErr)}</div>` : ''}
+          <div class="row2" style="margin-top:10px">
+            <label style="cursor:pointer"><input type="checkbox" data-as ${as ? 'checked' : ''}> Generate in Assamese (অসমীয়া)</label>
+          </div>
+          <div class="row2">
+            <button type="button" class="b" data-gen ${periodErr ? 'disabled' : ''}>Generate Cash Book</button>
+            <button type="button" class="b b-blue" data-pdf ${periodErr ? 'disabled' : ''}>Download PDF</button>
+            <button type="button" class="b" data-csv ${periodErr ? 'disabled' : ''}>Download CSV</button>
+            <button type="button" class="g" data-cf>Carry forward to next month</button>
+          </div>
+          <div class="pwa-box" style="margin-top:12px">
+            <strong style="display:block;margin-bottom:6px">Backup &amp; Restore</strong>
+            <div class="row2" style="margin:0 0 6px">
+              <button type="button" class="b b-blue" data-backup>Download Backup</button>
+              <button type="button" class="g" data-restore>Restore from Backup File</button>
+              <input type="file" id="restore_file" accept=".json,application/json" style="display:none">
+            </div>
+            <small class="m">Backup saves all months, members and entries (your PIN is not included). Restore replaces the current data with the data in the chosen backup file.</small>
+          </div>
+          <p class="m" id="msg"></p>
+        </div>
+        <div id="tally_panel"></div>
+        <div id="pv"></div>`;
+      }
+
+      $('#app').innerHTML = h;
+
+      if (tab === 1) {
+        const sm = $('#sel_m'), sy = $('#sel_y');
+        const onMyChange = () => {
+          const m = Number(sm.value);
+          const y = Number(sy.value) || curY;
+          switchWorkingMonth(ymStr(y, m));
+        };
+        if (sm) sm.onchange = onMyChange;
+        if (sy) sy.onchange = onMyChange;
+      }
+
+      if (tab === 6) {
+        document.querySelectorAll('input[name="rep_mode"]').forEach(el => {
+          el.onchange = () => { repCfg.mode = el.value; view(); };
+        });
+        const rSym = $('#rep_single_ym');
+        if (rSym) rSym.onchange = () => { repCfg.singleYm = rSym.value; view(); };
+        const rFm = $('#rep_fm'), rFy = $('#rep_fy'), rTm = $('#rep_tm'), rTy = $('#rep_ty');
+        if (rFm) rFm.onchange = () => { repCfg.fromM = Number(rFm.value); view(); };
+        if (rFy) rFy.onchange = () => { repCfg.fromY = Number(rFy.value) || curY; view(); };
+        if (rTm) rTm.onchange = () => { repCfg.toM = Number(rTm.value); view(); };
+        if (rTy) rTy.onchange = () => { repCfg.toY = Number(rTy.value) || curY; view(); };
+        preview(false);
+      }
+
+      post();
+    }
+
+    // =========================================================================
+    // 9. LIVE POST-INPUT UPDATES & TOP DYNAMIC BALANCE BAR
+    // =========================================================================
+    function post() {
+      if (!currentMobile) return;
+      const M = activeMonth();
+      const res = analyzeMonth(s.activeYm);
+
+      // Update Persistent Top Dynamic Balance Bar (Cash in Hand, Bank Balance, Total Balance)
+      const cashPaise = res.cl.c;
+      const bankPaise = res.cl.b;
+      const totPaise = cashPaise + bankPaise;
+
+      const cBtn = $('#bal_cash_btn'), cLbl = $('#bal_cash_lbl'), cVal = $('#bal_cash_val');
+      const bBtn = $('#bal_bank_btn'), bLbl = $('#bal_bank_lbl'), bVal = $('#bal_bank_val');
+      const tBtn = $('#bal_tot_btn'), tLbl = $('#bal_tot_lbl'), tVal = $('#bal_tot_val');
+
+      if (cBtn && cLbl && cVal) {
+        cBtn.classList.toggle('bal-neg', cashPaise < 0);
+        cLbl.textContent = cashPaise < 0 ? '⚠️ Cash in Hand' : 'Cash in Hand';
+        cVal.textContent = fmtR(cashPaise);
+      }
+      if (bBtn && bLbl && bVal) {
+        bBtn.classList.toggle('bal-neg', bankPaise < 0);
+        bLbl.textContent = bankPaise < 0 ? '⚠️ Bank Balance' : 'Bank Balance';
+        bVal.textContent = fmtR(bankPaise);
+      }
+      if (tBtn && tLbl && tVal) {
+        tBtn.classList.toggle('bal-neg', totPaise < 0);
+        tLbl.textContent = totPaise < 0 ? '⚠️ Total Balance' : 'Total Balance';
+        tVal.textContent = fmtR(totPaise);
+      }
+
+      const opil = $('#op_il_tot');
+      if (opil) opil.textContent = fmtR(s.mem.reduce((a, m) => a + A(getMemOpenVal(M, m)), 0));
+
+      const obt = $('#ob_tot');
+      if (obt) obt.value = fmtR(A(M.oc) + A(M.ob));
+
+      const gsvt = $('#gsv_tot');
+      if (gsvt) gsvt.textContent = fmtR((M.sv || []).reduce((a, x) => a + A(x?.a), 0));
+
+      const obCard = $('#ob_card');
+      const obErrBox = $('#ob_err_box');
+      if (obCard && obErrBox) {
+        const obErr = res.mismatchKeys.has('ob');
+        obCard.classList.toggle('err-card', obErr);
+        obErrBox.innerHTML = obErr
+          ? `<div class="err-box">${esc(res.obMismatchMsg)} <button type="button" class="b" style="margin-left:8px;padding:4px 10px;min-height:28px;font-size:12px" data-sync-ob>Sync Opening from Previous Month</button></div>`
+          : '';
+        const ocInp = document.querySelector('input[data-p="M.oc"]');
+        const obInp = document.querySelector('input[data-p="M.ob"]');
+        if (ocInp) ocInp.classList.toggle('inv', obErr);
+        if (obInp) obInp.classList.toggle('inv', obErr);
+      }
+
+      const svErrBox = $('#sv_err_box');
+      if (svErrBox) {
+        const svDateErrs = [0, 1, 2, 3, 4].map(k => res.dateErrors[`sv:${k}`]).filter(Boolean);
+        svErrBox.innerHTML = svDateErrs.length ? `<div class="err-box">${svDateErrs.map(e => esc(e)).join('<br>')}</div>` : '';
+        [0, 1, 2, 3, 4].forEach(k => {
+          const row = $(`#row_sv_${k}`);
+          const sel = document.querySelector(`select[data-p="M.sv.${k}.d"]`);
+          const err = res.mismatchKeys.has(`sv:${k}`);
+          if (row) row.classList.toggle('err-row', err);
+          if (sel) sel.classList.toggle('inv', err);
+        });
+      }
+
+      document.querySelectorAll('[data-o]').forEach(e => {
+        const mId = Number(e.dataset.o);
+        const m = s.mem.find(x => x.id === mId);
+        if (!m) return;
+        const k = e.dataset.k;
+        const openAmt = A(getMemOpenVal(M, m));
+        const pPaid = A(M.rp[mId]?.p);
+        const iPaid = A(M.rp[mId]?.i);
+        const v = k === 'r' ? (openAmt - pPaid) : k === 't' ? (pPaid + iPaid) : (res.memberOut[mId] ?? openAmt);
+        e.textContent = fmtR(v);
+        e.className = v < 0 ? 'bad' : '';
+      });
+
+      const rpBox = $('#rp_err_box');
+      if (rpBox) {
+        const errs = [
+          ...Object.values(res.rpErrors),
+          ...s.mem.map(m => res.dateErrors[`rp:${m.id}`]).filter(Boolean)
+        ];
+        rpBox.className = errs.length ? 'err-box' : '';
+        rpBox.innerHTML = errs.map(e => esc(e)).join('<br>');
+        s.mem.forEach(m => {
+          const hasRpErr = !!res.rpErrors[m.id];
+          const hasDtErr = !!res.dateErrors[`rp:${m.id}`];
+          const row = $(`#row_rp_${m.id}`);
+          const pInp = document.querySelector(`input[data-p="M.rp.${m.id}.p"]`);
+          const dSel = document.querySelector(`select[data-p="M.rp.${m.id}.d"]`);
+          if (row) row.classList.toggle('err-row', hasRpErr || hasDtErr);
+          if (pInp) pInp.classList.toggle('inv', hasRpErr);
+          if (dSel) dSel.classList.toggle('inv', hasDtErr);
+        });
+      }
+
+      const flBox = $('#fl_err_box');
+      if (flBox) {
+        const errs = [
+          ...Object.values(res.flErrors),
+          ...s.mem.map(m => res.dateErrors[`fl:${m.id}`]).filter(Boolean)
+        ];
+        flBox.className = errs.length ? 'err-box' : '';
+        flBox.innerHTML = errs.map(e => esc(e)).join('<br>');
+        s.mem.forEach(m => {
+          const hasFlErr = !!res.flErrors[m.id];
+          const hasDtErr = !!res.dateErrors[`fl:${m.id}`];
+          const row = $(`#row_fl_${m.id}`);
+          const aInp = document.querySelector(`input[data-p="M.fl.${m.id}.a"]`);
+          const dSel = document.querySelector(`select[data-p="M.fl.${m.id}.d"]`);
+          if (row) row.classList.toggle('err-row', hasFlErr || hasDtErr);
+          if (aInp) aInp.classList.toggle('inv', hasFlErr);
+          if (dSel) dSel.classList.toggle('inv', hasDtErr);
+        });
+      }
+
+      if (tab === 4 || tab === 5) {
+        const isDepositsTab = tab === 4;
+        (isDepositsTab ? [...DP, 'cb', 'wd'] : EX).forEach(k => {
+          const L = M.L[k] || [];
+          const catBox = $(`#err_cat_${k}`);
+          const catErrs = [];
+          L.forEach((_, idx) => {
+            const sk = `L:${k}:${idx}`;
+            const hasAmtErr = (k === 'wd' && !!res.wdErrors[idx]) || !!res.expErrors[sk];
+            const hasDtErr = !!res.dateErrors[sk];
+            if (k === 'wd' && res.wdErrors[idx]) catErrs.push(res.wdErrors[idx]);
+            if (res.expErrors[sk]) catErrs.push(res.expErrors[sk]);
+            if (res.dateErrors[sk]) catErrs.push(res.dateErrors[sk]);
+
+            const row = $(`#row_L_${k}_${idx}`);
+            const aInp = document.querySelector(`input[data-p="M.L.${k}.${idx}.a"]`);
+            const dSel = document.querySelector(`select[data-p="M.L.${k}.${idx}.d"]`);
+            if (row) row.classList.toggle('err-row', hasAmtErr || hasDtErr);
+            if (aInp) aInp.classList.toggle('inv', hasAmtErr);
+            if (dSel) dSel.classList.toggle('inv', hasDtErr);
+          });
+          if (catBox) {
+            catBox.className = catErrs.length ? 'err-box' : '';
+            catBox.innerHTML = catErrs.map(e => esc(e)).join('<br>');
+          }
+        });
+      }
+
+      const tabBtns = document.querySelectorAll('#nav button');
+      const errFlags = {
+        1: res.mismatchKeys.has('ob') || [0, 1, 2, 3, 4].some(k => res.mismatchKeys.has(`sv:${k}`)),
+        2: Object.keys(res.rpErrors).length > 0 || s.mem.some(m => res.mismatchKeys.has(`rp:${m.id}`)),
+        3: Object.keys(res.flErrors).length > 0 || s.mem.some(m => res.mismatchKeys.has(`fl:${m.id}`)),
+        4: [...DP, 'cb', 'wd'].some(k => (M.L[k] || []).some((_, idx) => res.mismatchKeys.has(`L:${k}:${idx}`))),
+        5: EX.some(k => (M.L[k] || []).some((_, idx) => res.mismatchKeys.has(`L:${k}:${idx}`))),
+        6: !res.isTallied
+      };
+      tabBtns.forEach((btn, i) => {
+        const hasDot = !!errFlags[i];
+        const existingDot = btn.querySelector('.err-dot');
+        if (hasDot && !existingDot) {
+          btn.insertAdjacentHTML('beforeend', '<span class="err-dot" title="Mismatch / Validation Alert"></span>');
+        } else if (!hasDot && existingDot) {
+          existingDot.remove();
+        }
+      });
+    }
+
+    // =========================================================================
+    // 10. CASH BOOK A4 LANDSCAPE TABLE RENDERERS & TALLY PANEL
+    // =========================================================================
+    const clCell = (v, force) => `<td class="n">${v == null || (!v && !force) ? '' : (v / 100).toFixed(2)}</td>`;
+
+    const trow = e => {
+      if (!e) return '<tr><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+      const rowCls = [
+        e.b2 ? 't' : '',
+        e.red ? 'red' : '',
+        e.nd ? 'nd' : '',
+        e.det ? 'det' : '',
+        e.isMismatch ? 'mismatch' : ''
+      ].filter(Boolean).join(' ');
+      const mmBadge = (e.isMismatch && !e.det) ? '<span class="cb-mm-tag">MISMATCH</span>' : '';
+      const lfTxt = e.det ? '' : (e.isMismatch ? '!' : (e.b && !e.k && e.txt !== t('ob') ? 'C' : ''));
+      return `<tr class="${rowCls}">
+        <td>${(e.k || e.det) ? '' : (e.validDt === false ? 'INVALID' : fd(e.dt))}</td>
+        <td title="${esc(e.txt)}">${mmBadge}${e.det ? '&nbsp;&nbsp;↳ ' : ''}${esc(e.txt)}</td>
+        <td style="text-align:center;color:#c62828;font-weight:700">${lfTxt}</td>
+        ${clCell(e.c, e.f)}
+        ${clCell(e.b, e.f)}
+        ${clCell(e.f || e.c || e.b ? e.c + e.b : null, e.f)}
+      </tr>`;
+    };
+
+    function half(isRec, rows, ym) {
+      const { y, m } = parseYm(ym);
+      return `<div class="hf">
+        <div class="tt">${t('cbt')}</div>
+        <div class="sb">
+          <span>${isRec ? t('rec') : t('pay')}</span>
+          <span>${isRec ? `${t('fm')}: ${(as ? MA : MN)[m]} ${y}` : ''}</span>
+        </div>
+        <table>
+          <colgroup>
+            <col width="10%">
+            <col width="41%">
+            <col width="5%">
+            <col width="14.7%">
+            <col width="14.7%">
+            <col width="14.6%">
+          </colgroup>
+          <tr>
+            <th>${t('dt')}</th>
+            <th>${t('pt')}</th>
+            <th>${t('lf')}</th>
+            <th>${t('cash')} (₹)</th>
+            <th>${t('bank')} (₹)</th>
+            <th>${t('tot')} (₹)</th>
+          </tr>
+          ${rows.map(trow).join('')}
+        </table>
+      </div>`;
+    }
+
+    function ilFooter(ym, memberOut) {
+      const ilRows = Math.max(1, Math.ceil(s.mem.length / 4));
+      const cells = [];
+      for (let i = 0; i < ilRows * 4; i++) {
+        const m = s.mem[i];
+        if (m) {
+          const v = memberOut[m.id] || 0;
+          cells.push(`<div class="ilcell"><span>${i + 1}. ${esc(nm(m, i))}</span><span style="${v < 0 ? 'color:#c62828' : ''}">₹${(v / 100).toFixed(2)}</span></div>`);
+        } else {
+          cells.push('<div class="ilcell"><span></span><span></span></div>');
+        }
+      }
+      const tot = s.mem.reduce((a, m) => a + (memberOut[m.id] || 0), 0);
+      const endDt = fd(mxYm(ym));
+      return `<div class="ilbox">
+        <div class="ilhd"><span>${t('ilTitle')} (${t('asOn')} ${endDt})</span><span>${endDt}</span></div>
+        <div class="ilgrid">${cells.join('')}</div>
+        <div class="iltot"><span>${t('totIl')}</span><span>₹${(tot / 100).toFixed(2)}</span></div>
+      </div>`;
+    }
+
+    function buildMonthPages(ym, prevMonthResult = null) {
+      const d = analyzeMonth(ym, prevMonthResult);
+      const ilRows = Math.max(1, Math.ceil(s.mem.length / 4));
+      const lastCap = Math.min(24, Math.max(10, Math.floor((675 - (56 + ilRows * 19)) / 22)));
+      const N0 = 20;
+      const N = lastCap - 4;
+      const maxLen = Math.max(d.R.length, d.P.length);
+      const earlyPages = maxLen <= N ? 0 : Math.ceil((maxLen - N) / N0);
+      const np = earlyPages + 1;
+      const o = [];
+
+      for (let p = 0; p < np; p++) {
+        const isLast = p === np - 1;
+        const start = p * N0;
+        const len = isLast ? N : N0;
+        const rowsCount = isLast ? lastCap : 24;
+        const r = d.R.slice(start, start + len);
+        const q = d.P.slice(start, start + len);
+        while (r.length < rowsCount) r.push(null);
+        while (q.length < rowsCount) q.push(null);
+
+        if (isLast) {
+          // Final Closing Balance Layout:
+          // Row N: Total deposits (Left) & Total payments (Right)
+          // Row N+1: Imported Total deposits directly below Total payments (Right)
+          // Row N+2: Blank spacer row
+          // Row N+3: Bold RED Closing balance (= Total deposits - Total payments)
+          r[N] = { txt: t('tr'), c: d.tr.c, b: d.tr.b, f: 1, b2: 1, k: 1 };
+          q[N] = { txt: t('tp'), c: d.tp.c, b: d.tp.b, f: 1, b2: 1, k: 1 };
+          q[N + 1] = { txt: t('tr'), c: d.tr.c, b: d.tr.b, f: 1, b2: 1, k: 1 };
+          q[N + 3] = {
+            txt: t('cl'),
+            c: d.cl.c,
+            b: d.cl.b,
+            f: 1,
+            b2: 1,
+            k: 1,
+            red: 1,
+            isMismatch: d.cl.c < 0 || d.cl.b < 0
+          };
+        }
+
+        o.push(`<div class="pgw">
+          <div class="hd">${esc(s.shg)}</div>
+          <div class="hs">${half(1, r, ym)}${half(0, q, ym)}</div>
+          ${isLast ? ilFooter(ym, d.memberOut) : ''}
+        </div>`);
+      }
+      return { html: o, d };
+    }
+
+    function getSelectedReportMonths() {
+      if (repCfg.mode === 'single') {
+        const ym = repCfg.singleYm || s.activeYm;
+        return { yms: [ym], error: '' };
+      }
+      const span = (repCfg.toY - repCfg.fromY) * 12 + (repCfg.toM - repCfg.fromM) + 1;
+      if (span <= 0) return { yms: [], error: 'End month/year must be the same as or later than Start month/year.' };
+      if (span > 6) return { yms: [], error: 'Maximum period selection is limited to 6 months in a single output.' };
+      const yms = [];
+      let y = repCfg.fromY, m = repCfg.fromM;
+      for (let i = 0; i < span; i++) {
+        yms.push(ymStr(y, m));
+        m++;
+        if (m > 11) { m = 0; y++; }
+      }
+      return { yms, error: '' };
+    }
+
+    function preview(scrollToPreview = false) {
+      const pv = $('#pv');
+      const tp = $('#tally_panel');
+      const msg = $('#msg');
+      if (!pv || !msg || !tp) return;
+
+      const { yms, error } = getSelectedReportMonths();
+      if (error) {
+        tp.innerHTML = '';
+        pv.innerHTML = '';
+        msg.innerHTML = `<span class="bad">${esc(error)}</span>`;
+        return;
+      }
+
+      const allHtml = [];
+      const monthAnalyses = [];
+      let prevAnalysis = null;
+
+      yms.forEach(ym => {
+        const { html, d } = buildMonthPages(ym, prevAnalysis);
+        allHtml.push(...html);
+        monthAnalyses.push(d);
+        prevAnalysis = d;
+      });
+
+      const allTallied = monthAnalyses.every(d => d.isTallied);
+      const allReasons = monthAnalyses.flatMap(d => d.mismatchReasons);
+
+      let tallyHtml = `<div class="tally-card ${allTallied ? 'tallied' : 'mismatched'}">
+        <div class="tally-hdr">
+          <strong>Cash Book Tally &amp; Reconciliation Check</strong>
+          <span class="status-pill ${allTallied ? 'ok' : 'bad'}">${allTallied ? '✓ CASH BOOK TALLIED' : `✕ MISMATCH DETECTED (${allReasons.length})`}</span>
+        </div>`;
+
+      if (!allTallied) {
+        tallyHtml += `<div class="err-box" style="margin-top:4px">
+          <div>Cash Book does not tally. The offending entries below have been marked in <strong>RED</strong> in the Cash Book table and in their respective data entry tabs:</div>
+          <ul style="margin:6px 0 2px 18px;padding:0">
+            ${allReasons.map(r => `<li style="margin-bottom:4px">
+              <strong>${esc(r.title)}:</strong> ${esc(r.detail)}
+              <button type="button" class="g" style="margin-left:6px;padding:2px 8px;min-height:24px;font-size:11.5px;border-color:#c62828;color:#c62828" data-goto-tab="${r.tabIdx}">Fix in Tab ${r.tabIdx + 1}</button>
+            </li>`).join('')}
+          </ul>
+        </div>`;
+      }
+
+      monthAnalyses.forEach(d => {
+        const clErrC = d.cl.c < 0;
+        const clErrB = d.cl.b < 0;
+        const clErrT = (d.cl.c + d.cl.b) < 0;
+        tallyHtml += `<div style="margin-top:8px;overflow-x:auto">
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px">${formatYmLabel(d.ym)} — Reconciliation</div>
+          <table class="tally-tbl">
+            <tr>
+              <th>Particulars</th>
+              <th class="n">Cash (₹)</th>
+              <th class="n">Bank (₹)</th>
+              <th class="n">Total (₹)</th>
+            </tr>
+            <tr class="${d.mismatchKeys.has('ob') ? 'red-r' : ''}">
+              <td>Opening Balance ${d.mismatchKeys.has('ob') ? '<span class="mm-badge">MISMATCH</span>' : ''}</td>
+              <td class="n">${fmt(d.open.c)}</td>
+              <td class="n">${fmt(d.open.b)}</td>
+              <td class="n">${fmt(d.open.t)}</td>
+            </tr>
+            <tr>
+              <td>(+) Current Month Receipts / Deposits</td>
+              <td class="n">${fmt(d.curRec.c)}</td>
+              <td class="n">${fmt(d.curRec.b)}</td>
+              <td class="n">${fmt(d.curRec.c + d.curRec.b)}</td>
+            </tr>
+            <tr class="tot-r">
+              <td>(=) Total Deposits (জমা)</td>
+              <td class="n">${fmt(d.tr.c)}</td>
+              <td class="n">${fmt(d.tr.b)}</td>
+              <td class="n">${fmt(d.tr.c + d.tr.b)}</td>
+            </tr>
+            <tr>
+              <td>(-) Total Payments (খৰছ)</td>
+              <td class="n">${fmt(d.tp.c)}</td>
+              <td class="n">${fmt(d.tp.b)}</td>
+              <td class="n">${fmt(d.tp.c + d.tp.b)}</td>
+            </tr>
+            <tr class="${(clErrC || clErrB || clErrT) ? 'red-r' : 'tot-r'}">
+              <td>(=) Closing Balance (সমাপ্তি জমা)</td>
+              <td class="n">${fmt(d.cl.c)}</td>
+              <td class="n">${fmt(d.cl.b)}</td>
+              <td class="n">${fmt(d.cl.c + d.cl.b)}</td>
+            </tr>
+          </table>
+          <div style="font-size:11.5px;margin-top:5px;color:${d.ilTally.tallied ? 'var(--mut)' : '#c62828'};font-weight:${d.ilTally.tallied ? '500' : '700'}">
+            Internal Lending Tally: Opening ${fmtR(d.ilTally.open)} + Fresh Loans ${fmtR(d.ilTally.fresh)} − Principal Repaid ${fmtR(d.ilTally.repaid)} = End-of-Month Closing ${fmtR(d.ilTally.close)} ${d.ilTally.tallied ? '✓' : '✕ MISMATCH'}
+          </div>
+        </div>`;
+      });
+
+      tallyHtml += '</div>';
+      tp.innerHTML = tallyHtml;
+
+      const z = Math.min(1, (innerWidth - 24) / 1123);
+      pv.innerHTML = allHtml.map(x => `<div style="zoom:${z}">${x}</div>`).join('');
+
+      msg.innerHTML = monthAnalyses
+        .map(d => `${formatYmLabel(d.ym)} — Closing Cash: ${fmtR(d.cl.c)}, Bank: ${fmtR(d.cl.b)}, Total: ${fmtR(d.cl.c + d.cl.b)}`)
+        .join(' &nbsp;|&nbsp; ');
+
+      if (scrollToPreview) tp.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    // =========================================================================
+    // 11. LAZY PDF EXPORT, CSV EXPORT, CARRY FORWARD & ACCOUNT ACTIONS
+    // =========================================================================
+    async function saveFileBlob(name, blob) {
+      // Inside the Android app (WebView) files are handed to the native save dialog
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveFile === 'function') {
+        try {
+          const b64 = await new Promise((res, rej) => {
+            const r = new FileReader();
+            r.onload = () => res(String(r.result).split(',')[1] || '');
+            r.onerror = () => rej(r.error);
+            r.readAsDataURL(blob);
+          });
+          window.AndroidBridge.saveFile(name, blob.type || 'application/octet-stream', b64);
+          return true;
+        } catch (e) {}
+      }
+      // Published pages must save through the platform downloads capability; plain anchors are a fallback for standalone use.
+      try {
+        if (window.claude && typeof window.claude.use === 'function') {
+          const dl = await window.claude.use('downloads');
+          if (dl) {
+            try {
+              await dl.save({ filename: name, data: blob });
+              return true;
+            } catch (err) {
+              if (err && err.code === 'declined') return false;
+              if (err && err.code === 'host_unavailable') {
+                showBanner('This device cannot save files from here. Please open the link in a browser (Chrome) to download.', 'err');
+                return false;
+              }
+            }
+          }
+        }
+      } catch (e) {}
+      try {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        return true;
+      } catch (e) {
+        if ($('#msg')) $('#msg').textContent = 'Download was cancelled or failed.';
+        return false;
+      }
+    }
+
+    function reportFilename(ext, yms) {
+      const tag = yms.length === 1 ? yms[0] : `${yms[0]}_to_${yms[yms.length - 1]}`;
+      return `${(s.shg || 'SHG').replace(/[^\w]+/g, '_')}_CashBook_${tag}.${ext}`;
+    }
+
+    async function exportPdf() {
+      const { yms, error } = getSelectedReportMonths();
+      if (error) return;
+      const msgEl = $('#msg');
+      if (msgEl) msgEl.textContent = 'Loading PDF engine...';
+      try {
+        await ensurePdfLibs();
+      } catch (err) {
+        if (msgEl) msgEl.innerHTML = '<span class="bad">Unable to load PDF engine. Please check your internet connection and try again.</span>';
+        return;
+      }
+
+      if (msgEl) msgEl.textContent = 'Preparing PDF…';
+      if (as) {
+        ensureBengaliFont();
+        try { await document.fonts.load('16px "Noto Sans Bengali"', 'অ'); } catch (e) {}
+      }
+
+      const allHtml = [];
+      let prevAnalysis = null;
+      yms.forEach(ym => {
+        const res = buildMonthPages(ym, prevAnalysis);
+        allHtml.push(...res.html);
+        prevAnalysis = res.d;
+      });
+
+      const docPdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const w = document.createElement('div');
+      w.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(w);
+
+      for (let i = 0; i < allHtml.length; i++) {
+        w.innerHTML = allHtml[i];
+        const c = await window.html2canvas(w.firstChild, { scale: 2 });
+        if (i) docPdf.addPage();
+        docPdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
+      }
+      w.remove();
+      saveFileBlob(reportFilename('pdf', yms), docPdf.output('blob'));
+      if (msgEl) msgEl.textContent = 'PDF downloaded.';
+    }
+
+    function exportCsv() {
+      const { yms, error } = getSelectedReportMonths();
+      if (error) return;
+      const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+      const h = [t('dt'), t('pt'), t('cash'), t('bank'), t('tot')];
+      const L = [];
+      let prevAnalysis = null;
+
+      yms.forEach((ym, idx) => {
+        if (idx > 0) L.push([], []);
+        const d = analyzeMonth(ym, prevAnalysis);
+        prevAnalysis = d;
+        L.push([`${s.shg || 'SHG'} - ${t('cbt')} (${formatYmLabel(ym)})`, d.isTallied ? 'TALLIED' : 'MISMATCH']);
+        L.push([...h.map(x => `${t('rec')} ${x}`), ...h.map(x => `${t('pay')} ${x}`)]);
+        const ln = e => e
+          ? (e.det
+            ? ['', '   -> ' + e.txt, '', '', '']
+            : [fd(e.dt), (e.isMismatch ? '[MISMATCH] ' : '') + e.txt, fmt(e.c), fmt(e.b), fmt(e.c + e.b)])
+          : ['', '', '', '', ''];
+        for (let i = 0; i < Math.max(d.R.length, d.P.length); i++) {
+          L.push([...ln(d.R[i]), ...ln(d.P[i])]);
+        }
+        L.push(
+          [],
+          ['', t('tr'), fmt(d.tr.c), fmt(d.tr.b), fmt(d.tr.c + d.tr.b), '', t('tp'), fmt(d.tp.c), fmt(d.tp.b), fmt(d.tp.c + d.tp.b)],
+          ['', '', '', '', '', '', t('tr'), fmt(d.tr.c), fmt(d.tr.b), fmt(d.tr.c + d.tr.b)],
+          [],
+          ['', '', '', '', '', '', t('cl'), fmt(d.cl.c), fmt(d.cl.b), fmt(d.cl.c + d.cl.b)],
+          [],
+          [`${t('ilTitle')} (${t('asOn')} ${fd(mxYm(ym))})`],
+          ['#', 'Member', 'Outstanding (₹)']
+        );
+        s.mem.forEach((mem, i) => L.push([i + 1, nm(mem, i), fmt(d.memberOut[mem.id] || 0)]));
+        L.push(['', t('totIl'), fmt(s.mem.reduce((a, mem) => a + (d.memberOut[mem.id] || 0), 0))]);
+      });
+
+      saveFileBlob(reportFilename('csv', yms), new Blob(['\ufeff' + L.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    }
+
+    function carryForward() {
+      const d = analyzeMonth(s.activeYm);
+      if (!d.isTallied) {
+        showBanner('Cash Book has mismatches/errors. Please resolve all red entries before carrying forward to the next month.', 'err');
+        return;
+      }
+      askConfirm(
+        'Carry Forward to Next Month',
+        'Closing Cash, Closing Bank, and each member’s end-of-month Internal Lending will become the Opening Balances for the next month. Continue?',
+        'Carry Forward',
+        false,
+        () => {
+          const { y, m } = parseYm(s.activeYm);
+          const nextY = m === 11 ? y + 1 : y;
+          const nextM = m === 11 ? 0 : m + 1;
+          const nextYm = ymStr(nextY, nextM);
+
+          const nextMemOpen = {};
+          s.mem.forEach(mem => {
+            const outStr = fmt(d.memberOut[mem.id] || 0);
+            nextMemOpen[mem.id] = outStr;
+            mem.o = outStr;
+          });
+
+          s.months[nextYm] = createEmptyMonth(fmt(d.cl.c), fmt(d.cl.b), nextMemOpen);
+          s.activeYm = nextYm;
+          repCfg.singleYm = nextYm;
+          repCfg.toY = nextY;
+          repCfg.toM = nextM;
+
+          saveAccountData(true);
+          tab = 1;
+          view();
+          showBanner(`Carried forward to ${formatYmLabel(nextYm)} and saved!`, 'ok');
+        }
+      );
+    }
+
+    function saveAccountData(silent = false) {
+      if (!currentMobile) return;
+      activeMonth().saved = true;
+      writeLocalAccount(currentMobile, {
+        mobile: currentMobile,
+        pin: currentPin,
+        data: s,
+        updatedAt: new Date().toISOString()
+      });
+      dirty = false;
+      if (!silent) {
+        const res = analyzeMonth(s.activeYm);
+        if (res.isTallied) {
+          showBanner(`Data saved on device for +91 ${currentMobile} (${formatYmLabel(s.activeYm)}). Cash Book tallied!`, 'ok');
+        } else {
+          showBanner(`Data saved for +91 ${currentMobile}, but Cash Book has mismatches marked in RED—please review.`, 'err');
+        }
+      }
+    }
+
+    function eraseAllData() {
+      if (!currentMobile) return;
+      askConfirm(
+        'Erase All Data',
+        `Are you sure you want to erase all data for +91 ${currentMobile}? This will permanently delete all saved months, member records, and Cash Book entries.`,
+        'Yes, Erase All Data',
+        true,
+        () => {
+          s = createDefaultState();
+          const { y, m } = parseYm(s.activeYm);
+          repCfg = { mode: 'single', singleYm: s.activeYm, fromM: m, fromY: y, toM: m, toY: y };
+          writeLocalAccount(currentMobile, {
+            mobile: currentMobile,
+            pin: currentPin,
+            data: s,
+            updatedAt: new Date().toISOString()
+          });
+          dirty = false;
+          tab = 0;
+          view();
+          showBanner('All data has been permanently erased.', 'ok');
+        }
+      );
+    }
+
+    function lockSession() {
+      const performLock = () => {
+        if (currentMobile) setLastMobile(currentMobile);
+        setSession('');
+        currentMobile = null;
+        currentPin = null;
+        s = null;
+        dirty = false;
+        authMode = 'login';
+        authError = '';
+        renderAuth();
+      };
+      if (dirty) {
+        askConfirm(
+          'Unsaved Changes',
+          'You have unsaved changes. Would you like to logout without saving?',
+          'Logout Without Saving',
+          true,
+          performLock
+        );
+      } else {
+        performLock();
+      }
+    }
+
+    // =========================================================================
+    // 12. GLOBAL EVENT LISTENERS & SYNCHRONOUS FIRST-FRAME BOOT
+    // =========================================================================
+    document.addEventListener('input', e => {
+      const p = e.target.dataset.p;
+      if (!p || !currentMobile) return;
+      setVal(p, e.target.value);
+      post();
+    });
+
+    document.addEventListener('change', e => {
+      const x = e.target.dataset;
+      if (!currentMobile) return;
+      if (x.p && e.target.tagName === 'SELECT') {
+        setVal(x.p, e.target.value);
+        post();
+      }
+      if ('as' in x) {
+        as = e.target.checked;
+        if (as) ensureBengaliFont();
+        view();
+      }
+    });
+
+    document.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const x = b.dataset;
+
+      if ('goRegister' in x) {
+        authMode = 'register';
+        authError = '';
+        renderAuth();
+        return;
+      }
+      if ('goLogin' in x) {
+        authMode = 'login';
+        authError = '';
+        renderAuth();
+        return;
+      }
+      if ('share' in x) {
+        openShareModal();
+        return;
+      }
+      if ('installApp' in x) {
+        $('#pwa_install_btn').click();
+        return;
+      }
+      if ('restoreAcct' in x) {
+        const rf = document.getElementById('restore_acct_file');
+        if (rf) { rf.value = ''; rf.click(); }
+        return;
+      }
+
+      if (!currentMobile) return;
+
+      if (x.t != null) {
+        tab = +x.t;
+        view();
+        scrollTo(0, 0);
+      } else if (x.gotoTab != null) {
+        tab = +x.gotoTab;
+        view();
+        scrollTo(0, 0);
+      } else if ('syncOb' in x) {
+        const earlierKeys = Object.keys(s.months).filter(k => k < s.activeYm).sort();
+        if (earlierKeys.length > 0) {
+          const prevRes = analyzeMonth(earlierKeys[earlierKeys.length - 1]);
+          const M = activeMonth();
+          M.oc = fmt(prevRes.cl.c);
+          M.ob = fmt(prevRes.cl.b);
+          M.ot = fmt(prevRes.cl.c + prevRes.cl.b);
+          dirty = true;
+          view();
+          showBanner('Opening Balance synchronized with previous month Closing Balance.', 'ok');
+        }
+      } else if ('save' in x) {
+        saveAccountData(false);
+      } else if ('erase' in x) {
+        eraseAllData();
+      } else if ('lock' in x) {
+        lockSession();
+      } else if ('fillas' in x) {
+        s.mem.forEach(mm => {
+          if (mm.n && (!mm.as || mm.asAuto)) { mm.as = asTranslit(mm.n); mm.asAuto = true; }
+        });
+        dirty = true;
+        view();
+        showBanner('Assamese names filled for all members. Please review and correct spellings if needed.', 'ok');
+      } else if ('add' in x) {
+        const newId = s.nid++;
+        s.mem.push({ id: newId, n: '', as: '', o: '' });
+        activeMonth().memOpen[newId] = '';
+        dirty = true;
+        view();
+      } else if (x.del != null) {
+        askConfirm('Remove Member', 'Remove this member from the SHG list?', 'Remove', true, () => {
+          const idx = +x.del;
+          const removed = s.mem.splice(idx, 1)[0];
+          if (removed) {
+            Object.values(s.months).forEach(M => {
+              delete M.memOpen[removed.id];
+              delete M.rp[removed.id];
+              delete M.fl[removed.id];
+            });
+          }
+          dirty = true;
+          view();
+        });
+      } else if (x.ad) {
+        const M = activeMonth();
+        (M.L[x.ad] = M.L[x.ad] || []).push({ d: '', a: '', t: '' });
+        dirty = true;
+        view();
+      } else if (x.rm) {
+        const [k, i] = x.rm.split('.');
+        activeMonth().L[k].splice(+i, 1);
+        dirty = true;
+        view();
+      } else if ('gen' in x) {
+        preview(true);
+      } else if ('pdf' in x) {
+        exportPdf();
+      } else if ('csv' in x) {
+        exportCsv();
+      } else if ('cf' in x) {
+        carryForward();
+      } else if ('backup' in x) {
+        downloadBackup();
+      } else if ('restore' in x) {
+        const rf = document.getElementById('restore_file');
+        if (rf) { rf.value = ''; rf.click(); }
+      }
+    });
+
+    // =========================================================================
+    // BACKUP & RESTORE
+    // =========================================================================
+    async function downloadBackup() {
+      if (!currentMobile) return;
+      saveAccountData(true);
+      const payload = {
+        app: 'SHG Cash Book',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        account: { mobile: currentMobile, pin: currentPin },
+        data: s
+      };
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fname = `${(s.shg || 'SHG').replace(/[^\w]+/g, '_')}_CashBook_Backup_${stamp}.json`;
+      const ok = await saveFileBlob(fname, new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' }));
+      if (ok) showBanner('Backup file saved. Keep it safe (e.g. WhatsApp it to yourself or save to Drive).', 'ok');
+    }
+
+    function restoreBackupFromFile(file) {
+      if (!file || !currentMobile) return;
+      const reader = new FileReader();
+      reader.onerror = () => showBanner('Could not read the selected file.', 'err');
+      reader.onload = () => {
+        let parsed = null;
+        try { parsed = JSON.parse(String(reader.result)); } catch (e) {}
+        const data = parsed && parsed.app === 'SHG Cash Book' ? parsed.data : null;
+        if (!data || typeof data !== 'object' || !data.months || typeof data.months !== 'object' || !Array.isArray(data.mem)) {
+          showBanner('This is not a valid SHG Cash Book backup file. Nothing was changed.', 'err');
+          return;
+        }
+        const nMonths = Object.keys(data.months).length;
+        const when = parsed.exportedAt ? String(parsed.exportedAt).slice(0, 10) : 'unknown date';
+        askConfirm(
+          'Restore from Backup',
+          `This will REPLACE all current data with the backup (${nMonths} month(s), ${data.mem.length} member(s), saved on ${when}). Continue?`,
+          'Restore Data',
+          true,
+          () => {
+            s = normalizeState(data);
+            const { y, m } = parseYm(s.activeYm);
+            repCfg = { mode: 'single', singleYm: s.activeYm, fromM: m, fromY: y, toM: m, toY: y };
+            writeLocalAccount(currentMobile, {
+              mobile: currentMobile,
+              pin: currentPin,
+              data: s,
+              updatedAt: new Date().toISOString()
+            });
+            dirty = false;
+            tab = 6;
+            view();
+            showBanner(`Backup restored (${nMonths} month(s)) and saved on this device.`, 'ok');
+          }
+        );
+      };
+      reader.readAsText(file);
+    }
+
+    document.addEventListener('change', e => {
+      if (e.target && e.target.id === 'restore_file') {
+        const f = e.target.files && e.target.files[0];
+        restoreBackupFromFile(f);
+        e.target.value = '';
+      }
+    });
+
+    function restoreAccountFromFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onerror = () => { authError = 'Could not read the selected file.'; authInfo = ''; renderAuth(); };
+      reader.onload = () => {
+        let parsed = null;
+        try { parsed = JSON.parse(String(reader.result)); } catch (e) {}
+        const data = parsed && parsed.app === 'SHG Cash Book' ? parsed.data : null;
+        const acc = parsed && parsed.account;
+        authInfo = '';
+        if (!data || typeof data !== 'object' || !data.months || typeof data.months !== 'object' || !Array.isArray(data.mem)) {
+          authError = 'This is not a valid SHG Cash Book backup file.';
+          renderAuth();
+          return;
+        }
+        if (!acc || !/^\d{10}$/.test(String(acc.mobile || '')) || !acc.pin) {
+          authError = 'This backup was made by an older version and has no login details. Please Register with your mobile number, log in, then use "Restore from Backup File" in the Cash Book tab.';
+          renderAuth();
+          return;
+        }
+        writeLocalAccount(acc.mobile, { mobile: acc.mobile, pin: String(acc.pin), data, updatedAt: new Date().toISOString() });
+        setLastMobile(acc.mobile);
+        setSession('');
+        authError = '';
+        authInfo = `Account restored for +91 ${acc.mobile} with all saved months. Enter your 4-digit PIN to login.`;
+        authMode = 'login';
+        renderAuth();
+      };
+      reader.readAsText(file);
+    }
+
+    document.addEventListener('change', e => {
+      if (e.target && e.target.id === 'restore_acct_file') {
+        const f = e.target.files && e.target.files[0];
+        restoreAccountFromFile(f);
+        e.target.value = '';
+      }
+    });
+
+    // Auto-save: entries are never lost (saved every 2 seconds when changed, and when the app is hidden/closed)
+    function autoSaveNow() {
+      if (dirty && currentMobile && s) { try { saveAccountData(true); } catch (e) {} }
+    }
+    setInterval(autoSaveNow, 2000);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) autoSaveNow(); });
+    window.addEventListener('pagehide', autoSaveNow);
+
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+      window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+    }
+
+    // Start-up: restore saved accounts from the IndexedDB copy, then sign in automatically if the user chose "Keep me signed in"
+    (async function boot() {
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+      try { await Promise.race([hydrateFromIdb(), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+      bootDone = true;
+      const sess = getSession();
+      if (sess) {
+        const rec = readLocalAccount(sess);
+        if (rec) {
+          openAccount(sess, rec, `Welcome back! Signed in as +91 ${sess}.`);
+          return;
+        }
+      }
+      renderAuth();
+      if (!storageAvailable) {
+        showBanner('Warning: this browser is blocking storage (private/incognito mode?). Your login and entries may be lost when you close it. Open the link in a normal browser window.', 'err');
+      }
+    })();
+  </script>
+</body>
+</html>

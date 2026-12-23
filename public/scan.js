@@ -1,0 +1,330 @@
+/* The "Scan photos" tab: takes photos, sends them to the agent, and fills the cash book from the answer.
+   Uses these from index.html: s, currentMobile, view, esc, showBanner, askConfirm, analyzeMonth, ... */
+const SCAN_TAB = 7;
+const scan = (() => {
+  const CODE_KEY = 'shgcb_scan_code';
+  const JOB_KEY = 'shgcb_scan_job';
+  const MAX_PHOTOS = 6;
+  const MAX_TOTAL = 5200000; // base64 characters in one upload; the server accepts 6 MB
+  const MAX_EACH = 1600000;
+  const GIVE_UP_MS = 14 * 60 * 1000;
+
+  let photos = [];      // { type, data, url }
+  let busy = '';        // what is happening now
+  let error = '';
+  let askCode = false;
+  let report = null;    // { rows, checks, months, problems, before, data }: belongs to this exact `s`, so a restore hides it
+
+  const read = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  const write = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+  const refresh = () => { if (currentMobile && tab === SCAN_TAB) view(); };
+  const setBusy = t => { busy = t; refresh(); };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  // ---------- Photos ----------
+  function loadImage(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+      img.src = url;
+    });
+  }
+
+  /** Makes a photo small enough to send, giving up as little detail as possible. */
+  function shrink(img, limit) {
+    let out = '';
+    for (const [edge, quality] of [[2400, 0.85], [2400, 0.7], [2000, 0.7], [1700, 0.65], [1400, 0.6]]) {
+      const k = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k));
+      c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      out = c.toDataURL('image/jpeg', quality);
+      if (out.length <= limit) break;
+    }
+    return out;
+  }
+
+  async function addPhotos(files, thenRead) {
+    error = '';
+    const list = [...files].slice(0, MAX_PHOTOS - photos.length);
+    if (files.length > list.length) error = `Up to ${MAX_PHOTOS} photos can be read at a time. Send the rest afterwards.`;
+    setBusy('Preparing photos');
+    for (const f of list) {
+      try {
+        const img = await loadImage(f);
+        const small = shrink(img, Math.min(MAX_EACH, MAX_TOTAL / MAX_PHOTOS));
+        photos.push({ type: 'image/jpeg', data: small.slice(small.indexOf(',') + 1), url: small });
+      } catch (e) {
+        error = `"${f.name}" could not be opened. Please use a JPG or PNG photo.`;
+      }
+    }
+    setBusy('');
+    if (thenRead && photos.length && !error) start();
+  }
+
+  // ---------- Agent ----------
+  async function call(method, query, body) {
+    let res;
+    try {
+      res = await fetch('/api/scan' + (query || ''), {
+        method,
+        headers: { 'x-scan-code': encodeURIComponent(read(CODE_KEY)), ...(body ? { 'content-type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch (e) {
+      throw Object.assign(new Error('No internet connection. Your photos are still here. Please try again.'), { offline: true });
+    }
+    const data = await res.json().catch(() => null);
+    if (res.ok && data) return data;
+    if (res.status === 429) throw Object.assign(new Error('Too many requests. Please wait a minute and try again.'), { offline: true });
+    throw Object.assign(
+      new Error((data && data.error) || 'Photo reading is not available on this site. It needs the hosting described in the README.'),
+      { status: res.status }
+    );
+  }
+
+  async function start() {
+    if (busy || !photos.length) return;
+    if (!read(CODE_KEY)) { askCode = true; refresh(); return; }
+    const owner = currentMobile;
+    error = '';
+    report = null;
+    setBusy('Sending photos');
+    try {
+      const now = new Date();
+      const { id } = await call('POST', '', {
+        images: photos.map(p => ({ type: p.type, data: p.data })),
+        context: {
+          shg: s.shg || '',
+          ym: s.activeYm,
+          today: iso(now.getFullYear(), now.getMonth(), now.getDate()),
+          members: s.mem.filter(m => m.n || m.as).map(m => ({ id: m.id, name: m.n, name_as: m.as }))
+        }
+      });
+      write(JOB_KEY, JSON.stringify({ id, owner, at: Date.now() }));
+      await follow(id, owner, Date.now());
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  function fail(e) {
+    if (e.status === 401) {
+      write(CODE_KEY, '');
+      askCode = true;
+    }
+    error = e.message;
+    setBusy('');
+  }
+
+  async function follow(id, owner, startedAt) {
+    setBusy('Reading the photos');
+    for (;;) {
+      await wait(3000);
+      if (currentMobile !== owner) { busy = ''; return; } // logged out: resume() picks it up at the next login
+      let job;
+      try {
+        job = await call('GET', '?id=' + encodeURIComponent(id));
+      } catch (e) {
+        if (!e.offline || Date.now() - startedAt > GIVE_UP_MS) { write(JOB_KEY, ''); throw e; }
+        continue;
+      }
+      if (currentMobile !== owner) { busy = ''; return; }
+      if (job.state === 'done') {
+        write(JOB_KEY, '');
+        fill(job.reading, job.problems || []);
+        call('DELETE', '?id=' + encodeURIComponent(id)).catch(() => {});
+        return;
+      }
+      if (job.state === 'failed') { write(JOB_KEY, ''); throw new Error(job.error); }
+      if (Date.now() - startedAt > GIVE_UP_MS) {
+        write(JOB_KEY, '');
+        throw new Error('Reading took too long. Please try again with fewer photos.');
+      }
+      if (busy !== job.step) setBusy(job.step);
+    }
+  }
+
+  /** Phones often close a page while it waits. Continue the reading when the user comes back. */
+  function resume() {
+    photos = [];
+    error = '';
+    report = null;
+    askCode = false;
+    if (busy) return;
+    let job = null;
+    try { job = JSON.parse(read(JOB_KEY)); } catch (e) {}
+    if (job && job.owner === currentMobile) follow(job.id, job.owner, job.at).catch(fail);
+  }
+
+  // ---------- Filling the cash book ----------
+  function fill(reading, problems) {
+    const before = JSON.stringify(s);
+    const next = JSON.parse(before);
+    const live = s;
+    let result;
+    try {
+      // analyzeMonth() works on the global `s`, so point it at the copy while placing.
+      s = next;
+      result = ScanPlace.place(next, reading, {
+        emptyMonth: createEmptyMonth, analyze: analyzeMonth, assameseName: asTranslit
+      });
+      if (!s.months[s.activeYm]) activeMonth();
+    } catch (e) {
+      s = live;
+      console.error(e);
+      throw new Error('The photos were read but could not be put in the cash book. Nothing was changed.');
+    }
+    report = { ...result, problems, before, data: s };
+    photos = [];
+    busy = '';
+    error = '';
+    useMonth(s.activeYm);
+    saveAccountData(true);
+    tab = SCAN_TAB;
+    view();
+    scrollTo(0, 0);
+  }
+
+  function useMonth(ym) {
+    const { y, m } = parseYm(ym);
+    repCfg = { mode: 'single', singleYm: ym, fromM: m, fromY: y, toM: m, toY: y };
+  }
+
+  function undo() {
+    askConfirm('Undo this scan', 'The cash book goes back to how it was before these photos. Anything you changed after the scan is also undone.', 'Undo scan', true, () => {
+      s = normalizeState(JSON.parse(report.before));
+      report = null;
+      useMonth(s.activeYm);
+      saveAccountData(true);
+      view();
+      showBanner('The scan was undone.', 'ok');
+    });
+  }
+
+  // ---------- Screen ----------
+  function rowHtml(r, i) {
+    const colour = r.status === 'conflict' || r.status === 'missed' ? 'var(--bad)' : r.note && r.status === 'placed' ? 'var(--amber)' : 'var(--mut)';
+    return `<li style="margin:0 0 8px;line-height:1.4">${esc(r.what)}`
+      + (r.note ? `<br><small style="color:${colour}">${esc(r.note)}</small>` : '')
+      + (r.use ? `<br><button type="button" class="g" data-scan-use="${i}" style="margin-top:4px">Use the photo's value</button>` : '')
+      + '</li>';
+  }
+
+  function reportHtml() {
+    const all = report.rows.map((r, i) => ({ ...r, i }));
+    const pick = f => all.filter(f);
+    const conflict = pick(r => r.status === 'conflict');
+    const missed = pick(r => r.status === 'missed');
+    const doubt = pick(r => r.status === 'placed' && r.note);
+    const clear = pick(r => r.status === 'placed' && !r.note);
+    const already = pick(r => r.status === 'already');
+    const placed = clear.length + doubt.length;
+    const list = rows => `<ul style="padding-left:18px;margin:8px 0">${rows.map(r => rowHtml(r, r.i)).join('')}</ul>`;
+    const part = (title, rows, open) => rows.length
+      ? `<details ${open ? 'open' : ''} style="margin:10px 0"><summary style="font-weight:700;cursor:pointer">${title} (${rows.length})</summary>${list(rows)}</details>` : '';
+    const byTab = [0, 1, 2, 3, 4, 5].map(k => part(TABS[k], clear.filter(r => r.tab === k), false)).join('');
+    const wrong = report.checks.filter(c => !c.ok);
+    const right = report.checks.filter(c => c.ok);
+    const checkLine = c => `${c.name}, ${formatYmLabel(c.ym)}: paper ${fmtR(c.paper)}, cash book ${fmtR(c.app)}`;
+
+    return `<div class="card card-emerald" id="scan_report">
+      <h3>${placed ? `${placed} ${placed === 1 ? 'entry' : 'entries'} put in the cash book` : 'Nothing new was put in the cash book'}</h3>
+      ${report.months.length ? `<p class="m" style="margin:0 0 8px">${report.months.map(formatYmLabel).join(', ')}</p>` : ''}
+      ${wrong.length ? `<div class="err-box">The cash book does not match the paper yet:<br>${wrong.map(c => esc(checkLine(c))).join('<br>')}</div>` : ''}
+      ${right.length ? `<div class="ok-box">Matches the paper:<br>${right.map(c => esc(checkLine(c))).join('<br>')}</div>` : ''}
+      ${report.problems.length ? `<div class="err-box">Some totals did not agree when the photos were read:<br>${report.problems.map(esc).join('<br>')}</div>` : ''}
+      ${part('Different from what was saved', conflict, true)}
+      ${part('Not put anywhere', missed, true)}
+      ${part('Please check these', doubt, true)}
+      ${byTab}
+      ${part('Already in the cash book', already, false)}
+      <div class="row2">
+        ${report.months.length ? '<button type="button" class="b" data-goto-tab="6">Open cash book</button>' : ''}
+        <button type="button" class="g" data-scan-undo>Undo this scan</button>
+      </div>
+    </div>`;
+  }
+
+  function html() {
+    const thumbs = photos.length ? `<div class="row2">${photos.map((p, i) => `
+      <div style="position:relative">
+        <img src="${p.url}" alt="Photo ${i + 1}" style="width:92px;height:116px;object-fit:cover;border-radius:8px;border:1px solid var(--bd);display:block">
+        ${busy ? '' : `<button type="button" class="g" data-scan-drop="${i}" aria-label="Remove photo ${i + 1}" style="position:absolute;top:4px;right:4px;padding:2px 8px;min-height:28px">✕</button>`}
+      </div>`).join('')}</div>` : '';
+    const codeForm = `<form id="scan_code_form" class="r" style="margin:10px 0">
+        <div class="fg"><label for="scan_code">Access code (ask the person who runs this site)</label>
+        <input id="scan_code" type="password" autocomplete="off" required></div>
+        <button type="submit" class="b x" style="align-self:flex-end">Continue</button>
+      </form>`;
+    const pickers = `<div class="row2">
+        <button type="button" class="b" data-scan-camera>Take a photo</button>
+        <button type="button" class="b b-blue" data-scan-gallery>Choose photos</button>
+        ${photos.length ? `<button type="button" class="b" data-scan-start>Read ${photos.length === 1 ? 'this photo' : `these ${photos.length} photos`}</button>` : ''}
+      </div>`;
+    return `<div class="card card-blue">
+        <h3>Fill the cash book from photos</h3>
+        <p class="m" style="margin:0 0 6px">Photograph the cash book page, savings sheet, loan ledger or bank passbook. The entries go to their places by themselves. Up to ${MAX_PHOTOS} photos at a time.</p>
+        ${error ? `<div class="err-box" role="alert">${esc(error)}</div>` : ''}
+        ${thumbs}
+        ${busy
+          ? `<div class="ok-box" role="status">${esc(busy)}…<br><small>This can take a few minutes. You can use the other tabs meanwhile.</small></div>`
+          : askCode ? codeForm : pickers}
+        <input type="file" id="scan_camera" accept="image/*" capture="environment" style="display:none">
+        <input type="file" id="scan_gallery" accept="image/*" multiple style="display:none">
+        <small class="m">Photos and member names are sent to Claude (Anthropic) for reading. This site deletes the photos when reading starts.</small>
+      </div>
+      ${report && report.data === s ? reportHtml() : ''}`;
+  }
+
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'scan_camera' && e.target.id !== 'scan_gallery') return;
+    const files = [...e.target.files];
+    e.target.value = '';
+    // Chosen photos are read straight away. The camera gives one page at a time, so wait for the button.
+    if (files.length && !busy) addPhotos(files, e.target.id === 'scan_gallery');
+  });
+
+  document.addEventListener('submit', e => {
+    if (e.target.id !== 'scan_code_form') return;
+    e.preventDefault();
+    write(CODE_KEY, document.getElementById('scan_code').value.trim());
+    askCode = false;
+    error = '';
+    if (photos.length) start(); else refresh();
+  });
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b || !currentMobile) return;
+    const x = b.dataset;
+    if ('scanCamera' in x) document.getElementById('scan_camera').click();
+    else if ('scanGallery' in x) document.getElementById('scan_gallery').click();
+    else if ('scanStart' in x) start();
+    else if (x.scanDrop != null) { photos.splice(+x.scanDrop, 1); refresh(); }
+    else if ('scanUndo' in x) undo();
+    else if (x.scanUse != null) {
+      const r = report.rows[+x.scanUse];
+      r.use();
+      r.use = null;
+      r.status = 'placed';
+      r.note = 'Changed to the photo\'s value.';
+      report.checks = report.checks.map(c => {
+        const d = analyzeMonth(c.ym);
+        const app = c.name === 'Closing cash' ? d.cl.c : c.name === 'Closing bank' ? d.cl.b
+          : Object.values(d.memberOut).reduce((a, v) => a + v, 0);
+        return { ...c, app, ok: app === c.paper };
+      });
+      saveAccountData(true);
+      view();
+    }
+  });
+
+  return { html, resume };
+})();
