@@ -16,7 +16,7 @@ android {
         minSdk 24
         targetSdk 36
         versionCode 3
-        versionName '1.1'
+        versionName '1.2'
         // Optional: ./gradlew assembleRelease -PagentUrl=https://your-site.netlify.app
         def agentUrl = project.findProperty('agentUrl') ?: ''
         if (agentUrl && !(agentUrl ==~ /https:\/\/[A-Za-z0-9.\-]+(:\d+)?/)) {
