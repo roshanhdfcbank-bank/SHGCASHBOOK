@@ -6,7 +6,7 @@ const SCAN_TAB = 7;
 const scan = (() => {
   const URL_KEY = 'shgcb_agent_url';
   const JOB_KEY = 'shgcb_scan_job';
-  const MAX_TOTAL = 5200000; // characters in one upload; the server accepts 6 MB
+  const MAX_EACH = 690000; // characters in one photo; two pages are read together, see agent/read-photos.mjs
   const GIVE_UP_MS = 14 * 60 * 1000;
   const MAX_PHOTOS = 6;
   const MAX_SHEETS = 3;
@@ -73,7 +73,7 @@ const scan = (() => {
       const members = s.mem.filter(m => m.n || m.as);
       const want = { shg: s.shg || '', members };
       const say = t => { if (owner() === mine) setBusy(t); };
-      let pages = await pageRead.read(photos, want, say, Math.floor(MAX_TOTAL / photos.length));
+      let pages = await pageRead.read(photos, want, say, photos.length > 1 ? MAX_EACH / 2 : MAX_EACH);
       if (owner() !== mine) { busy = ''; return; }
       const shots = pages.filter(p => p.kind === 'photo').map(p => p.url);
       let reading = null;

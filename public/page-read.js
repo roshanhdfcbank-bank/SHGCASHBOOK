@@ -267,7 +267,7 @@ const pageRead = (() => {
   /** Makes a page small enough to send, giving up as little detail as possible. */
   function shrink(canvas, limit) {
     let out = '';
-    for (const [edge, quality] of [[2400, 0.85], [2400, 0.7], [2000, 0.7], [1700, 0.65], [1400, 0.6]]) {
+    for (const [edge, quality] of [[2400, 0.8], [2200, 0.7], [2000, 0.6], [1800, 0.5], [1500, 0.45], [1200, 0.4], [1000, 0.35]]) {
       const k = Math.min(1, edge / Math.max(canvas.width, canvas.height));
       const [c, g] = canvasOf(Math.max(1, Math.round(canvas.width * k)), Math.max(1, Math.round(canvas.height * k)));
       g.drawImage(canvas, 0, 0, c.width, c.height);

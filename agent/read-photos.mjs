@@ -3,9 +3,16 @@ import { z } from 'zod';
 import { Reading } from './schema.mjs';
 import { SYSTEM, firstMessage, recheckMessage } from './prompt.mjs';
 import ScanPlace from '../public/scan-place.js';
+import { shrink } from './fit-photos.mjs';
 
 /** First reading plus one second look when the sums on the page do not agree. */
 const MAX_READS = 2;
+/**
+ * Netlify's gateway refuses large requests ("input_tokens_exceeded"): on the Free plan 790,000 characters went
+ * through and 1,240,000 did not. So photos go in groups of two, and all photos of a group stay below this size.
+ */
+const MAX_CHARS = 700000;
+const GROUP = 2;
 const SCHEMA = z.toJSONSchema(Reading);
 delete SCHEMA.$schema;
 
@@ -17,6 +24,48 @@ export class ScanError extends Error {}
  * address come from Netlify's AI Gateway by themselves; elsewhere set GEMINI_API_KEY.
  */
 export async function readPhotos({ images, context }, { client = new GoogleGenAI({}), onStep = async () => {} } = {}) {
+  const groups = [];
+  for (let i = 0; i < images.length; i += GROUP) groups.push(images.slice(i, i + GROUP));
+  const parts = await Promise.all(groups.map(async group => {
+    for (let limit = MAX_CHARS; ; limit /= 2) {
+      try {
+        return await readGroup(group.map(im => shrink(im, limit / group.length)), context, client, onStep);
+      } catch (e) {
+        if (!e.tooLarge) throw e;
+        if (limit < MAX_CHARS / 4) throw new ScanError('These photos are too large to be read. Please take them again, one page in each photo.');
+      }
+    }
+  }));
+  return join(parts);
+}
+
+/** One reading out of the readings of several groups of pages. */
+function join(parts) {
+  if (parts.length === 1) return parts[0];
+  const reading = { shg_name: '', members: [], months: [], not_placed: [] };
+  for (const { reading: r } of parts) {
+    reading.shg_name = reading.shg_name || r.shg_name;
+    r.members.forEach(m => { if (!reading.members.some(x => x.name === m.name)) reading.members.push(m); });
+    r.months.forEach(m => {
+      const same = reading.months.find(x => x.ym === m.ym);
+      if (!same) { reading.months.push(m); return; }
+      for (const list of ['member_openings', 'savings', 'repayments', 'loans', 'entries']) {
+        // The same payment can be on two pages, such as a loan ledger and the cash book
+        const seen = new Set(same[list].map(x => key(x)));
+        same[list].push(...m[list].filter(x => !seen.has(key(x))));
+      }
+      m.figures.forEach(f => { if (!same.figures.some(x => x.figure === f.figure && x.amount === f.amount)) same.figures.push(f); });
+    });
+    reading.not_placed.push(...r.not_placed);
+  }
+  return {
+    reading, problems: ScanPlace.findProblems(reading),
+    tokens: { in: parts.reduce((a, p) => a + p.tokens.in, 0), out: parts.reduce((a, p) => a + p.tokens.out, 0) }
+  };
+}
+const key = ({ unsure, mode, ...x }) => JSON.stringify(x);
+
+async function readGroup(images, context, client, onStep) {
   const contents = [{
     role: 'user',
     parts: [
@@ -82,6 +131,10 @@ function tryJson(s) {
 }
 
 function explain(e) {
+  if (e.status === 413 || (e.status === 400 && /input_tokens_exceeded|size exceeds/i.test(e.message))) {
+    console.error('Request too large, trying smaller photos');
+    return Object.assign(new ScanError('too large'), { tooLarge: true });
+  }
   console.error('Reading request failed:', e.status, e.message);
   if (e.status === 429) return new ScanError('Too many photos are being read right now. Please try again in a few minutes.');
   if ([401, 402, 403].includes(e.status)) return new ScanError('Handwriting reading is switched off or its monthly credits are used up. Please tell the person who runs this site.');

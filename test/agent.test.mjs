@@ -71,6 +71,31 @@ test('an unusable answer is asked for again, credits that ran out are explained'
   await assert.rejects(readPhotos(input, { client: fakeClient(Object.assign(new Error('x'), { status: 402 })) }), /credits/);
 });
 
+test('large phone photos are made small enough, and smaller again when they are refused', async () => {
+  const { default: jpeg } = await import('jpeg-js');
+  const w = 2600, ht = 1900, px = Buffer.alloc(w * ht * 4);
+  for (let i = 0, r = 1; i < px.length; i++) { r = (r * 16807) % 2147483647; px[i] = 120 + r % 110; }
+  const data = jpeg.encode({ data: px, width: w, height: ht }, 88).data.toString('base64');
+  assert.ok(data.length > 2000000);
+  const big = { ...input, images: [{ type: 'image/jpeg', data }] };
+  const refused = Object.assign(new Error('{"code":"input_tokens_exceeded"}'), { status: 400 });
+  const c = fakeClient(refused, april());
+  await readPhotos(big, { client: c });
+  const sizes = c.sent.map(p => p.contents[0].parts[1].inlineData.data.length);
+  assert.ok(sizes[0] <= 700000 && sizes[1] <= 350000, String(sizes));
+});
+
+test('many pages are read in groups and joined, a payment on two pages counts once', async () => {
+  const second = april();
+  second.months[0].loans.push({ date: '2026-04-26', member: 'Rekha Das', amount: 10, unsure: '' });
+  const c = fakeClient(april(), second, second);
+  const out = await readPhotos({ ...input, images: [1, 2, 3].map(() => input.images[0]) }, { client: c });
+  assert.equal(out.reading.months.length, 1);
+  assert.equal(out.reading.months[0].loans.length, 2);
+  assert.equal(out.reading.months[0].repayments.length, 1);
+  assert.equal(out.reading.members.length, 2);
+});
+
 function setup(read) {
   const data = new Map();
   const started = [];

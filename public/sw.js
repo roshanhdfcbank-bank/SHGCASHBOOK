@@ -1,4 +1,4 @@
-const CACHE = 'shg-cashbook-v10';
+const CACHE = 'shg-cashbook-v11';
 const CORE = [
   './', './index.html', './scan-place.js', './excel.js', './table.js', './paper-form.js', './page-read.js', './lib/digits.json', './reading-check.js', './scan.js', './account.js', './lib/fflate.min.js', './SHG_Cashbook_Form.xlsx', './pdf-book.js', './pdf-read.js', './pdf-import.js', './manifest.json',
   './lib/jspdf.umd.min.js', './lib/html2canvas.min.js',
@@ -43,6 +43,17 @@ self.addEventListener('fetch', e => {
         caches.open(CACHE).then(c => c.put('./index.html', copy));
         return res;
       }).catch(() => caches.match('./index.html').then(r => r || caches.match('./')))
+    );
+    return;
+  }
+
+  // The app's own scripts: network first as well, so that they always fit the page
+  if (/\.js$/.test(url.pathname) && !url.pathname.includes('/lib/')) {
+    e.respondWith(
+      fetch(req).then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+        return res;
+      }).catch(() => caches.match(req))
     );
     return;
   }

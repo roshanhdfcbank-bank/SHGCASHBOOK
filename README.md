@@ -121,6 +121,7 @@ npm test
 | Path | What it does |
 |---|---|
 | `agent/read-photos.mjs`, `agent/prompt.mjs`, `agent/schema.mjs` | Reads handwriting with Gemini; what it is told and the shape of its answer |
+| `agent/fit-photos.mjs` | Makes phone photos small enough for Netlify's gateway, which refuses large requests |
 | `agent/jobs.mjs` | An upload becomes a job, because reading can take longer than a web request |
 | `public/reading-check.js` | The screen where the user checks what was read |
 | `agent/accounts.mjs` | Logins and online copies |
