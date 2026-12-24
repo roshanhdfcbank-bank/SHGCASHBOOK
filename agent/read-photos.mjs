@@ -28,11 +28,12 @@ export async function readPhotos({ images, sheets = [], context }, { client = ne
   }];
 
   let best = null;
+  const tokens = { in: 0, out: 0 };
   for (let read = 1; read <= MAX_READS; read++) {
     await onStep(read === 1 ? 'Reading your records' : 'Totals did not agree. Looking at them again');
     let result;
     try {
-      result = await ask(client, messages);
+      result = await ask(client, messages, tokens);
     } catch (e) {
       if (best) break; // keep the reading we already have
       throw e;
@@ -45,10 +46,10 @@ export async function readPhotos({ images, sheets = [], context }, { client = ne
       { role: 'user', content: recheckMessage(problems) }
     );
   }
-  return best;
+  return { ...best, tokens };
 }
 
-async function ask(client, messages) {
+async function ask(client, messages, tokens) {
   const params = {
     model: process.env.SCAN_MODEL || 'claude-opus-5-6',
     max_tokens: 64000,
@@ -70,6 +71,9 @@ async function ask(client, messages) {
     } catch (e) {
       throw explain(e);
     }
+    const u = msg.usage || {};
+    tokens.in += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+    tokens.out += u.output_tokens || 0;
     if (msg.stop_reason === 'end_turn') {
       const last = msg.content.filter(b => b.type === 'text').pop();
       const parsed = Reading.safeParse(tryJson(last?.text));

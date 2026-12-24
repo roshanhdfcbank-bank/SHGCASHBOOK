@@ -12,6 +12,7 @@ const account = (() => {
   let running = false;
   let again = false;
   let timer = 0;
+  let after = null;     // what to go on with after signing in
   let retried = false;  // one new sign-in per visit
   let visit = 0;        // changes at every login and logout, so that late answers are ignored
 
@@ -60,6 +61,7 @@ const account = (() => {
     note = '';
     running = false;
     retried = false;
+    after = null;
     me = rec.account && rec.account.books && rec.account.books[rec.account.book]
       ? JSON.parse(JSON.stringify(rec.account)) : null;
     if (!me) {
@@ -171,6 +173,7 @@ const account = (() => {
       }
       me.token = r.body.token;
       store();
+      goOn();
     }
     const api = (method, query, body) => call(method, '/api/books' + query, body, me.token);
     const signedOut = () => {
@@ -329,10 +332,10 @@ const account = (() => {
   }
 
   /** Turn on online saving, or sign in again. */
-  function connect() {
+  function connect(why = '') {
     const again = me.online;
     show(`<h3 style="margin-top:0">${again ? 'Enter your PIN' : 'Save online'}</h3>
-      <p class="m">${again ? esc(note || 'Your PIN is needed to save online.')
+      ${why ? `<p>${esc(why)}</p>` : ''}<p class="m">${again ? esc(note || 'Your PIN is needed to save online.')
     : 'Your cash books stay on this device and a copy is kept online, so nothing is lost if the phone breaks. Only your login can open them in this app. The person who runs this site can see the stored copies.'}</p>
       <form id="acct_connect">
         <div class="fg"><label for="ac_pin">${again ? '6-digit PIN' : 'Choose a 6-digit PIN (it becomes your PIN on this device too)'}</label>
@@ -342,6 +345,25 @@ const account = (() => {
         <div id="acct_err" role="alert"></div>
         <div class="row2"><button type="submit" class="b">${again ? 'Continue' : 'Save online'}</button><button type="button" class="g" data-acct-close>Not now</button></div>
       </form>`);
+  }
+
+  /** True when this login is known online. Otherwise asks for the PIN and calls `then` once it is. */
+  function signedIn(then) {
+    if (me.token) return true;
+    after = then;
+    if (me.online && typedPin) sync();
+    else connect('To read photos and Excel files, your login must be known online.');
+    return false;
+  }
+  function signOut() {
+    me.token = '';
+    store();
+    if (typedPin) sync(); else setState('signin');
+  }
+  function goOn() {
+    const f = after;
+    after = null;
+    if (f && me.token) f();
   }
 
   const complain = t => { const e = $('#acct_err'); if (e) e.innerHTML = t ? `<div class="err-box">${esc(t)}</div>` : ''; };
@@ -394,6 +416,7 @@ const account = (() => {
       if (r.body.code) showCode(r.body.code);
       view();
       sync();
+      goOn();
     } finally { button.disabled = false; }
   });
 
@@ -486,5 +509,7 @@ const account = (() => {
       <p class="m" style="margin:0 0 8px">Save it online too, so it is not lost if the phone breaks, and open it on any device with your login.</p>
       <button type="button" class="b" data-online>Save online</button></div>` : '');
 
-  return { begin, end, saved, erase, login, register, enter, badge, card, sync, bookId: () => (me ? me.book : ''), isOnline: () => !!(me && me.online) };
+  const headers = () => (me && me.token ? { authorization: `Bearer ${currentMobile}.${me.token}` } : {});
+
+  return { headers, signedIn, signOut, begin, end, saved, erase, login, register, enter, badge, card, sync, bookId: () => (me ? me.book : ''), isOnline: () => !!(me && me.online) };
 })();

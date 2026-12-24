@@ -212,7 +212,29 @@ export function createAccounts({ store, now = Date.now }) {
     return reply(405, { error: 'Not allowed.' });
   }
 
-  return { login: req => withAndroid(req, login), books: req => withAndroid(req, books) };
+  /**
+   * Reading costs the site's owner money and anyone can register, so readings are limited for each
+   * login and for the whole site. Counts one and returns '', or says why not.
+   */
+  async function countReading(m) {
+    const perLogin = Number(process.env.SCAN_LOGIN_LIMIT) || 10;
+    const perSite = Number(process.env.SCAN_SITE_LIMIT) || 30;
+    const key = `readings/${new Date(now()).toISOString().slice(0, 10)}`;
+    for (let i = 0; i < 8; i++) {
+      const hit = await store.get(key);
+      const c = hit ? hit.value : { all: 0, by: {} };
+      if ((c.by[m] || 0) >= perLogin) return `You can have records read ${perLogin} times a day. Please go on tomorrow, or use the Excel form, which has no limit.`;
+      if (c.all >= perSite) return 'The daily limit of this site for reading records is reached. Please go on tomorrow, or use the Excel form, which has no limit.';
+      const next = { all: c.all + 1, by: { ...c.by, [m]: (c.by[m] || 0) + 1 } };
+      if (await store.put(key, next, hit ? { etag: hit.etag } : { isNew: true })) {
+        if (!hit) await Promise.all((await store.list('readings/')).filter(k => k < key).map(k => store.delete(k)));
+        return '';
+      }
+    }
+    return 'The site is busy. Please try again.';
+  }
+
+  return { whose, countReading, login: req => withAndroid(req, login), books: req => withAndroid(req, books) };
 }
 
 /** The same store in memory, for one computer and for tests. */

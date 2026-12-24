@@ -1,4 +1,4 @@
-const CACHE = 'shg-cashbook-v7';
+const CACHE = 'shg-cashbook-v8';
 const CORE = [
   './', './index.html', './scan-place.js', './excel.js', './scan.js', './account.js', './lib/fflate.min.js', './SHG_Cashbook_Form.xlsx', './pdf-book.js', './pdf-read.js', './pdf-import.js', './manifest.json',
   './lib/jspdf.umd.min.js', './lib/html2canvas.min.js',

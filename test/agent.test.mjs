@@ -79,32 +79,40 @@ test('an answer that breaks the format is asked for again, a refusal is not', as
 function setup(read) {
   const data = new Map();
   const started = [];
+  const counted = [];
   const jobs = createJobs({
     read,
+    accounts: {
+      whose: async req => ({ 'Bearer a': { m: 'a' }, 'Bearer b': { m: 'b' } })[req.headers.get('authorization')] || null,
+      countReading: async m => (counted.push(m) > 2 ? 'Enough for today.' : '')
+    },
     launch: async id => { started.push(id); },
     store: {
       get: async k => data.get(k) ?? null, set: async (k, v) => { data.set(k, v); },
       delete: async k => { data.delete(k); }, list: async () => [...data.keys()]
     }
   });
-  const call = (method, query = '', body, code = 'open sesame') => jobs.handle(new Request('http://x/api/scan' + query, {
-    method, headers: { 'x-scan-code': encodeURIComponent(code) }, body: body && JSON.stringify(body)
+  const call = (method, query = '', body, who = 'a') => jobs.handle(new Request('http://x/api/scan' + query, {
+    method, headers: { authorization: `Bearer ${who}` }, body: body && JSON.stringify(body)
   }));
   return { data, started, jobs, call };
 }
 
-test('jobs need the access code, and stay off until one is set', async () => {
-  delete process.env.SCAN_ACCESS_CODE;
+test('only people with a login can have records read, within the daily limit', async () => {
   const { call, started } = setup();
-  assert.equal((await call('POST', '', input)).status, 503);
-  process.env.SCAN_ACCESS_CODE = 'open sesame';
-  assert.equal((await call('POST', '', input, 'wrong')).status, 401);
+  assert.equal((await call('POST', '', input, 'nobody')).status, 401);
   assert.equal((await call('POST', '', { images: [] })).status, 400);
   assert.equal(started.length, 0);
+  const { id } = await (await call('POST', '', input)).json();
+  assert.equal((await call('GET', `?id=${id}`, undefined, 'b')).status, 404, 'a reading belongs to its login');
+  await call('DELETE', `?id=${id}`, undefined, 'b');
+  assert.equal((await call('GET', `?id=${id}`)).status, 200);
+  await call('POST', '', input);
+  assert.equal((await call('POST', '', input)).status, 429);
+  assert.equal(started.length, 2);
 });
 
 test('a job runs once, removes the photos, gives the result and can be deleted', async () => {
-  process.env.SCAN_ACCESS_CODE = 'open sesame';
   let reads = 0;
   const { data, jobs, call } = setup(async () => { reads++; return { reading: april(), problems: [] }; });
   data.set('job-1000-old', {});
@@ -121,17 +129,15 @@ test('a job runs once, removes the photos, gives the result and can be deleted',
 });
 
 test('the Android app may call the agent, other sites may not', async () => {
-  process.env.SCAN_ACCESS_CODE = 'open sesame';
   const { jobs } = setup();
   const ask = origin => jobs.handle(new Request('http://x/api/scan', { method: 'OPTIONS', headers: { origin } }));
   const app = await ask('https://appassets.androidplatform.net');
   assert.equal(app.status, 204);
-  assert.match(app.headers.get('access-control-allow-headers'), /x-scan-code/);
+  assert.match(app.headers.get('access-control-allow-headers'), /authorization/);
   assert.equal((await ask('https://evil.example')).headers.get('access-control-allow-origin'), null);
 });
 
 test('internal error text does not reach the user', async () => {
-  process.env.SCAN_ACCESS_CODE = 'open sesame';
   const { jobs, call } = setup(async () => { throw new Error('secret detail'); });
   const { id } = await (await call('POST', '', input)).json();
   await jobs.run(id);

@@ -6,6 +6,7 @@ import { createJobs } from './jobs.mjs';
 export function netlifyJobs(origin) {
   const blobs = () => getStore({ name: 'photo-scans', consistency: 'strong' });
   return createJobs({
+    accounts: netlifyAccounts(),
     store: {
       get: k => blobs().get(k, { type: 'json' }),
       set: (k, v) => blobs().setJSON(k, v),

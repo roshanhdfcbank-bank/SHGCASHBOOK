@@ -16,7 +16,7 @@ A scan never replaces a different value that is already saved: it shows both and
 **Upload Excel** takes up to 3 `.xlsx` files at a time.
 
 - **The app's own form** (`public/SHG_Cashbook_Form.xlsx`, button **Get the Excel form**): one file for one month, with three sheets (group and members, savings and loans, other money). Every box has a fixed place, so it is read on the device without Claude. Anything that does not fit is listed in the report, never guessed. The form can also be printed, filled by hand and photographed.
-- **Other Excel files** are sent to the photo agent as text, so they need the access code.
+- **Other Excel files** are sent to the photo agent as text, so they count as a reading.
 
 To change the form, edit `tools/make-form.py` and the places in `public/excel.js` together, then run the script. Old `.xls` files must first be saved as `.xlsx`.
 
@@ -31,23 +31,24 @@ Each person has one login: mobile number and 6-digit PIN. A login can hold up to
 - **Logins of earlier versions** (4-digit PIN) still work on their device. **Save online** gives them a 6-digit PIN and an online copy.
 - The mobile number is not checked by SMS. Whoever registers a number first has it.
 
-The online part needs the Netlify setup below, but no variable. The copies are in the site's Netlify Blobs store `cash-books`. PINs, recovery codes and sign-ins are stored only as hashes. The cash books are not hidden from the owner of the Netlify account. To remove a login completely, delete the entries `user/<number>`, `book/<number>/` and `old/<number>/` there.
+The copies are in the site's Netlify Blobs store `cash-books`. PINs, recovery codes and sign-ins are stored only as hashes. The cash books are not hidden from the owner of the Netlify account. To remove a login completely, delete the entries `user/<number>`, `book/<number>/` and `old/<number>/` there.
 
 ## Put it online (Netlify)
 
 Photo reading needs a server part, so dragging the folder to Netlify Drop or using GitHub Pages is not enough. There the cash book works, but not the photos.
 
 1. In Netlify choose **Add new project > Import an existing project** and pick this repository. The settings come from `netlify.toml`. To keep the link of a site you already have, connect the repository to that site instead.
-2. Under **Project configuration > Environment variables**, with the Functions scope, add:
+2. That is all on Netlify's credit-based plans: Netlify's AI Gateway supplies Claude and takes the cost from your Netlify credits ($1 = 180 credits). When the credits are used up, reading stops, and Netlify may pause the site.
+
+Anyone with a login can have records read. There is no access code; daily limits protect your money instead. Optional settings, under **Project configuration > Environment variables** (deploy again after a change):
 
 | Variable | Value |
 |---|---|
-| `SCAN_ACCESS_CODE` | Required. A code of 8 or more characters that you give to your bookkeepers. Without it anyone with the link could spend your money. |
-| `ANTHROPIC_API_KEY` | A key from [platform.claude.com](https://platform.claude.com). Can be left out on Netlify's credit-based plans, where Netlify's AI Gateway supplies access and bills in Netlify credits. |
-| `SCAN_MODEL` | Optional. Default `claude-opus-5-6`. Set another if your gateway or data-retention rules do not allow it. |
-| `SCAN_EFFORT` | Optional: `low`, `medium` (default), `high`. Higher is more careful, slower and dearer. |
-
-3. Deploy again. Each phone asks for the access code once.
+| `SCAN_LOGIN_LIMIT` | Readings a day for each login. Default 10. |
+| `SCAN_SITE_LIMIT` | Readings a day for the whole site. Default 30. |
+| `ANTHROPIC_API_KEY` | Your own key from [platform.claude.com](https://platform.claude.com), if Anthropic should bill you instead of Netlify. |
+| `SCAN_MODEL` | Default `claude-opus-5-6`. |
+| `SCAN_EFFORT` | `low`, `medium` (default), `high`. Higher is more careful, slower and dearer. |
 
 If the web address changes, use **Download Backup** on the old one and restore it on the new one.
 
@@ -72,7 +73,7 @@ The website works in any current browser. On an iPhone or iPad, open it in Safar
 
 ## Android app
 
-`android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book works without internet. Reading photos needs internet and the Netlify site above, because the Claude key must never be inside an app: anyone could take it out. On the first scan the app asks for the site's address and the access code.
+`android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book works without internet. Reading photos needs internet and the Netlify site above, because the Claude key must never be inside an app: anyone could take it out. Build the app with the site's address (see below), otherwise it asks for it at the first upload.
 
 The app and the website share the online copy: log in with the same number and PIN.
 
@@ -108,7 +109,6 @@ Photos, member names and Excel files other than the form go to Claude. They wait
 
 ```
 npm install
-export SCAN_ACCESS_CODE=choose-a-code
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 npm start        # http://localhost:8080
 npm test
@@ -122,7 +122,7 @@ npm test
 | `agent/schema.mjs` | The form Claude fills in |
 | `agent/checks.mjs` | Checks the sums |
 | `agent/read-photos.mjs` | Reads, checks, looks again |
-| `agent/jobs.mjs` | Access code and background jobs |
+| `agent/jobs.mjs` | Background jobs |
 | `agent/accounts.mjs` | Logins and online copies |
 | `netlify/functions/`, `server.mjs` | The same agent on Netlify and on your computer |
 | `public/scan-place.js` | Puts a reading into the cash book |

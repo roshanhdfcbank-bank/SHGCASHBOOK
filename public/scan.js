@@ -3,7 +3,6 @@
    Uses these from index.html: s, currentMobile, view, esc, showBanner, askConfirm, analyzeMonth, ... */
 const SCAN_TAB = 7;
 const scan = (() => {
-  const CODE_KEY = 'shgcb_scan_code';
   const JOB_KEY = 'shgcb_scan_job';
   const URL_KEY = 'shgcb_agent_url';
   const MAX_PHOTOS = 6;
@@ -16,7 +15,7 @@ const scan = (() => {
   let sheets = [];      // { name, text }: Excel files that are not the app's form
   let busy = '';        // what is happening now
   let error = '';
-  let askCode = false;
+  let askUrl = false;   // only in the Android app, when it was built without the site's address
   let report = null;    // { rows, checks, months, problems, before, data }: belongs to this exact `s`, so a restore hides it
 
   const read = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
@@ -24,7 +23,6 @@ const scan = (() => {
   // On the website the agent is at the same address. The Android app must know where it is.
   const inApp = !!window.AndroidBridge;
   const agentUrl = () => (inApp ? read(URL_KEY) || window.AndroidBridge.agentUrl() : '');
-  const ready = () => read(CODE_KEY) && (!inApp || agentUrl());
 
   /** "my-site.netlify.app/" becomes "https://my-site.netlify.app"; anything unusable becomes "". */
   function cleanUrl(v) {
@@ -167,7 +165,7 @@ const scan = (() => {
     try {
       res = await fetch(agentUrl() + '/api/scan' + (query || ''), {
         method,
-        headers: { 'x-scan-code': encodeURIComponent(read(CODE_KEY)), ...(body ? { 'content-type': 'application/json' } : {}) },
+        headers: { ...account.headers(), ...(body ? { 'content-type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined
       });
     } catch (e) {
@@ -177,7 +175,7 @@ const scan = (() => {
     }
     const data = await res.json().catch(() => null);
     if (res.ok && data) return data;
-    if (res.status === 429) throw Object.assign(new Error('Too many requests. Please wait a minute and try again.'), { offline: true });
+    if (res.status === 429 && !(data && data.error)) throw Object.assign(new Error('Too many requests. Please wait a minute and try again.'), { offline: true });
     throw Object.assign(
       new Error((data && data.error) || 'Photo reading is not available on this site. It needs the hosting described in the README.'),
       { status: res.status }
@@ -186,7 +184,9 @@ const scan = (() => {
 
   async function start() {
     if (busy || !(photos.length + sheets.length)) return;
-    if (!ready()) { askCode = true; refresh(); return; }
+    if (inApp && !agentUrl()) { askUrl = true; refresh(); return; }
+    // Only people with a login can have records read, and the login must be known online.
+    if (!account.signedIn(start)) return;
     const mine = owner();
     error = '';
     if (!report || !report.form) report = null;
@@ -212,8 +212,7 @@ const scan = (() => {
 
   function fail(e) {
     if (e.status === 401) {
-      write(CODE_KEY, '');
-      askCode = true;
+      account.signOut();
     }
     error = e.message;
     setBusy('');
@@ -253,7 +252,7 @@ const scan = (() => {
     sheets = [];
     error = '';
     report = null;
-    askCode = false;
+    askUrl = false;
     if (busy) return;
     let job = null;
     try { job = JSON.parse(read(JOB_KEY)); } catch (e) {}
@@ -373,11 +372,9 @@ const scan = (() => {
         <img src="${p.url}" alt="Photo ${i + 1}" style="width:92px;height:116px;object-fit:cover;border-radius:8px;border:1px solid var(--bd);display:block">
         ${busy ? '' : `<button type="button" class="g" data-scan-drop="${i}" aria-label="Remove photo ${i + 1}" style="position:absolute;top:4px;right:4px;padding:2px 8px;min-height:28px">✕</button>`}
       </div>`).join('')}</div>` : '';
-    const codeForm = `<form id="scan_code_form" class="r" style="margin:10px 0">
-        ${inApp ? `<div class="fg" style="flex-basis:100%"><label for="scan_url">Agent address (the website link of your cash book)</label>
-        <input id="scan_url" type="text" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="your-site.netlify.app" value="${esc(agentUrl())}" required></div>` : ''}
-        <div class="fg"><label for="scan_code">Access code (ask the person who runs this site)</label>
-        <input id="scan_code" type="password" autocomplete="off" value="${esc(read(CODE_KEY))}" required></div>
+    const urlForm = `<form id="scan_url_form" class="r" style="margin:10px 0">
+        <div class="fg" style="flex-basis:100%"><label for="scan_url">Agent address (the website link of your cash book)</label>
+        <input id="scan_url" type="text" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="your-site.netlify.app" value="${esc(agentUrl())}" required></div>
         <button type="submit" class="b x" style="align-self:flex-end">Continue</button>
       </form>`;
     const pickers = `<div class="row2">
@@ -389,17 +386,17 @@ const scan = (() => {
     return `<div class="card card-blue">
         <h3>Fill the cash book from photos or Excel</h3>
         <p class="m" style="margin:0 0 6px">Photograph the cash book page, savings sheet, loan ledger or bank passbook, up to ${MAX_PHOTOS} photos at a time, or upload up to ${MAX_SHEETS} Excel files. The entries go to their places by themselves.</p>
-        <p style="margin:0 0 6px"><button type="button" class="g" data-scan-form>Get the Excel form</button> <small class="m">Every amount has its fixed place. The form is read on this device, without the photo agent.</small></p>
+        <p style="margin:0 0 6px"><button type="button" class="g" data-scan-form>Get the Excel form</button> <small class="m">Every amount has its fixed place.</small></p>
         ${error ? `<div class="err-box" role="alert">${esc(error)}</div>` : ''}
         ${thumbs}
         ${sheets.length ? `<p style="margin:0 0 6px">${sheets.map(x => esc(x.name)).join('<br>')}</p>` : ''}
         ${busy
           ? `<div class="ok-box" role="status">${esc(busy)}…<br><small>This can take a few minutes. You can use the other tabs meanwhile.</small></div>`
-          : askCode ? codeForm : pickers}
+          : askUrl ? urlForm : pickers}
         <input type="file" id="scan_camera" accept="image/*" capture="environment" style="display:none">
         <input type="file" id="scan_excel" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple style="display:none">
         <input type="file" id="scan_gallery" accept="image/*" multiple style="display:none">
-        ${inApp && !busy && !askCode ? '<p style="margin:0 0 8px"><button type="button" class="g" data-scan-setup>Agent address and code</button></p>' : ''}
+        ${inApp && !busy && !askUrl ? '<p style="margin:0 0 8px"><button type="button" class="g" data-scan-setup>Website address</button></p>' : ''}
         <small class="m">Photos, member names and Excel files other than the form are sent to Claude (Anthropic) for reading. This site deletes them when reading starts.</small>
       </div>
       ${report && report.data === s ? reportHtml() : ''}`;
@@ -418,15 +415,14 @@ const scan = (() => {
   });
 
   document.addEventListener('submit', e => {
-    if (e.target.id !== 'scan_code_form') return;
+    if (e.target.id !== 'scan_url_form') return;
     e.preventDefault();
     if (inApp) {
       const url = cleanUrl(document.getElementById('scan_url').value);
       if (!url) { error = 'The agent address must be a website link, such as your-site.netlify.app'; refresh(); return; }
       write(URL_KEY, url);
     }
-    write(CODE_KEY, document.getElementById('scan_code').value.trim());
-    askCode = false;
+    askUrl = false;
     error = '';
     if (photos.length + sheets.length) start(); else refresh();
   });
@@ -441,7 +437,7 @@ const scan = (() => {
     else if ('scanForm' in x) getForm();
     else if ('scanStart' in x) start();
     else if (x.scanDrop != null) { photos.splice(+x.scanDrop, 1); refresh(); }
-    else if ('scanSetup' in x) { askCode = true; error = ''; refresh(); }
+    else if ('scanSetup' in x) { askUrl = true; error = ''; refresh(); }
     else if ('scanUndo' in x) undo();
     else if (x.scanUse != null) {
       const r = report.rows[+x.scanUse];

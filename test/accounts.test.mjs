@@ -16,7 +16,7 @@ function setup() {
     }));
     return { status: res.status, ...(await res.json()) };
   };
-  return { clock, store, login, books };
+  return { clock, store, login, books, count: a.countReading };
 }
 const A = '9000000001';
 const B = '9000000002';
@@ -101,4 +101,17 @@ test('logout ends the login on that device only', async () => {
   await books('POST', '?logout', one);
   assert.equal((await books('GET', '', one)).status, 401);
   assert.equal((await books('GET', '', two)).status, 200);
+});
+
+test('readings are limited for each login and for the whole site, and start again the next day', async () => {
+  const { count, clock, store } = setup();
+  const mine = await Promise.all(Array.from({ length: 6 }, () => count(A)));
+  assert.deepEqual(mine, Array(6).fill(''));
+  for (let i = 0; i < 4; i++) assert.equal(await count(A), '');
+  assert.match(await count(A), /10 times a day/);
+  for (let i = 0; i < 20; i++) assert.equal(await count(`800000000${Math.floor(i / 10)}`), '');
+  assert.match(await count(B), /limit of this site/);
+  clock.t += 24 * 60 * 60 * 1000;
+  assert.equal(await count(A), '');
+  assert.equal((await store.list('readings/')).length, 1);
 });

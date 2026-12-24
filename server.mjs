@@ -16,7 +16,9 @@ const MAX_BODY = 8 * 1024 * 1024;
 
 export function startServer({ port = 8080, read } = {}) {
   const data = new Map();
+  const accounts = createAccounts({ store: memoryStore() }); // gone when this program stops
   const jobs = createJobs({
+    accounts,
     read,
     store: {
       get: async k => data.get(k) ?? null,
@@ -27,7 +29,6 @@ export function startServer({ port = 8080, read } = {}) {
     launch: async id => { jobs.run(id).catch(e => console.error(e)); }
   });
 
-  const accounts = createAccounts({ store: memoryStore() }); // gone when this program stops
   const api = { '/api/scan': jobs.handle, '/api/login': accounts.login, '/api/books': accounts.books };
 
   const server = createServer(async (req, res) => {
