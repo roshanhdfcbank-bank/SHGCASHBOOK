@@ -3,12 +3,14 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createAccounts, memoryStore } from './agent/accounts.mjs';
 import { createJobs } from './agent/jobs.mjs';
 
 const ROOT = fileURLToPath(new URL('./public', import.meta.url));
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json', '.png': 'image/png'
+  '.json': 'application/json', '.png': 'image/png',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 };
 const MAX_BODY = 8 * 1024 * 1024;
 
@@ -25,10 +27,13 @@ export function startServer({ port = 8080, read } = {}) {
     launch: async id => { jobs.run(id).catch(e => console.error(e)); }
   });
 
+  const accounts = createAccounts({ store: memoryStore() }); // gone when this program stops
+  const api = { '/api/scan': jobs.handle, '/api/login': accounts.login, '/api/books': accounts.books };
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (url.pathname === '/api/scan') {
+      if (api[url.pathname]) {
         const chunks = [];
         let size = 0;
         for await (const c of req) {
@@ -37,9 +42,9 @@ export function startServer({ port = 8080, read } = {}) {
           chunks.push(c);
         }
         const body = chunks.length ? Buffer.concat(chunks) : undefined;
-        const answer = await jobs.handle(new Request(url, { method: req.method, headers: req.headers, body }));
+        const answer = await api[url.pathname](new Request(url, { method: req.method, headers: req.headers, body }));
         res.writeHead(answer.status, Object.fromEntries(answer.headers));
-        res.end(await answer.text());
+        res.end(Buffer.from(await answer.arrayBuffer()));
         return;
       }
       const file = normalize(join(ROOT, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)));

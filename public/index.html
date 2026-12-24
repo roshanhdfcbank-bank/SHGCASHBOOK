@@ -542,6 +542,8 @@
     </div>
     <div class="hdr-actions">
       <span class="user-pill" id="user_badge"></span>
+      <button type="button" class="hdr-lock" id="online_state" data-online></button>
+      <button type="button" class="hdr-lock" id="shgs_btn" data-shgs>My SHGs</button>
       <button type="button" class="hdr-save" data-save>Save Data</button>
       <button type="button" class="hdr-share" data-share>Share &amp; Install</button>
       <button type="button" class="hdr-erase" data-erase>Erase All Data</button>
@@ -594,6 +596,10 @@
     </div>
   </div>
 
+  <div id="acct_dlg" class="dlg-bg" role="dialog" aria-modal="true" aria-label="Account">
+    <div class="dlg-box" id="acct_dlg_body"></div>
+  </div>
+
   <div id="share_dlg" class="dlg-bg" role="dialog" aria-modal="true" aria-labelledby="share_title">
     <div class="dlg-box">
       <h3 id="share_title" style="margin-top:0">Share Link &amp; Install App</h3>
@@ -610,9 +616,9 @@
         <a id="share_mail_link" class="g-link">Share via Email</a>
       </div>
       <div class="pwa-box">
-        <strong style="display:block;margin-bottom:4px">Install on Android (Verified Safe Web App)</strong>
+        <strong style="display:block;margin-bottom:4px">Install on Android</strong>
         <span class="m" style="display:block;margin-bottom:8px">
-          Install directly onto your Android Home Screen &amp; App Drawer via Google Chrome—passes all Android security checks with no unknown-source warnings.
+          Add the cash book to your Home Screen with Google Chrome.
         </span>
         <button type="button" class="b" id="pwa_install_btn" style="width:100%;display:none">Install Android App Now</button>
         <div id="pwa_manual_hint" style="font-size:12px;color:var(--fg)">
@@ -631,7 +637,9 @@
   </div>
 
   <script src="scan-place.js"></script>
+  <script src="excel.js"></script>
   <script src="scan.js"></script>
+  <script src="account.js"></script>
   <script src="pdf-book.js"></script>
   <script src="pdf-read.js"></script>
   <script src="pdf-import.js"></script>
@@ -1595,7 +1603,7 @@
     // =========================================================================
     // 7. INSTANT TWO-OPTION LOGIN & REGISTRATION SCREEN
     // =========================================================================
-    function openAccount(mob, rec, msg) {
+    function openAccount(mob, rec, msg, pin) {
       currentMobile = mob;
       currentPin = rec.pin;
       s = normalizeState(rec.data);
@@ -1605,6 +1613,7 @@
       tab = SCAN_TAB;
       authError = '';
       authInfo = '';
+      account.begin(rec, pin);
       scan.resume();
       view();
       if (msg) showBanner(msg, 'ok');
@@ -1627,8 +1636,8 @@
               <h2 style="text-align:center;margin-bottom:2px">SHG Cash Book</h2>
               <p class="m" style="text-align:center;margin-top:0;margin-bottom:14px;font-size:13px">
                 ${lastMob
-                  ? 'Welcome back! Enter your 4-digit PIN to open your Cash Book.'
-                  : 'Sign in with your 10-digit Mobile Number & 4-Digit PIN.'}
+                  ? 'Welcome back! Enter your PIN to open your Cash Book.'
+                  : 'Sign in with your 10-digit mobile number and PIN.'}
               </p>
               ${infoHtml}
               ${authError ? `<div class="err-box">${esc(authError)}</div>` : ''}
@@ -1638,8 +1647,8 @@
                   <input id="login_mob" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" value="${esc(lastMob)}" placeholder="Enter 10-digit mobile number" autocomplete="username" required ${lastMob ? '' : 'autofocus'}>
                 </div>
                 <div class="fg" style="margin-bottom:12px">
-                  <label for="login_pin">4-Digit PIN</label>
-                  <input id="login_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="current-password" required ${lastMob ? 'autofocus' : ''}>
+                  <label for="login_pin">PIN</label>
+                  <input id="login_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}([0-9]{2})?" maxlength="6" placeholder="••••••" autocomplete="current-password" required ${lastMob ? 'autofocus' : ''}>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer">
                   <input id="login_keep" type="checkbox" checked style="width:auto;min-width:0"> Keep me signed in on this device
@@ -1653,11 +1662,12 @@
               </button>
 
               <div class="auth-util-row">
+                <button type="button" class="g" data-forgot-pin>Forgot PIN?</button>
                 <button type="button" class="g" data-restore-acct>Restore from backup or cash book PDF</button>
                 <input type="file" id="restore_acct_file" accept=".json,.pdf,application/json,application/pdf" multiple style="display:none">
               </div>
               <p class="m" style="font-size:11.5px;text-align:center;margin:8px 0 0">
-                Your account and Cash Book are saved on this device. Changed phone or forgot PIN? Use your backup file or your cash book PDFs.
+                Each login opens only its own SHGs. Changed phone? Log in with the same mobile number and PIN.
               </p>
               <div class="auth-util-row">
                 <button type="button" class="g" data-share>Share Web Link</button>
@@ -1682,22 +1692,21 @@
               renderAuth();
               return;
             }
-            if (!/^\d{4}$/.test(pin)) {
-              authError = 'Please enter a valid 4-digit numeric PIN.';
+            if (!/^\d{4}(\d{2})?$/.test(pin)) {
+              authError = 'Please enter your PIN: 6 digits, or the 4 digits of your earlier login.';
               renderAuth();
               return;
             }
 
             await Promise.race([hydrateFromIdb(), new Promise(r => setTimeout(r, 1500))]);
             const existing = readLocalAccount(mob);
-            if (!existing) {
-              authError = 'This mobile number is not registered on this phone/browser. If you registered on another device, tap "Restore from backup or cash book PDF" below. Otherwise tap "Not an existing user? Register".';
-              renderAuth();
-              return;
-            }
-            if (!(await pinMatches(existing, mob, pin))) {
-              authError = 'Incorrect 4-digit PIN. Please try again.';
-              renderAuth();
+            if (!existing || !(await pinMatches(existing, mob, pin))) {
+              const go = loginForm.querySelector('[type=submit]');
+              go.disabled = true;
+              go.textContent = 'Checking online…';
+              setLastMobile(mob);
+              authError = await account.login(mob, pin, keep);
+              if (authError) renderAuth();
               return;
             }
             if (String(existing.pin).indexOf('h:') !== 0) {
@@ -1707,7 +1716,7 @@
 
             setLastMobile(mob);
             setSession(keep ? mob : '');
-            openAccount(mob, existing, `Logged in as +91 ${mob}. Saved Cash Book data loaded.`);
+            openAccount(mob, existing, `Logged in as +91 ${mob}. Saved Cash Book data loaded.`, pin);
           };
         }
       } else {
@@ -1717,7 +1726,7 @@
               <div class="auth-badge" aria-hidden="true">SHG</div>
               <h2 style="text-align:center;margin-bottom:2px">Fresh Registration</h2>
               <p class="m" style="text-align:center;margin-top:0;margin-bottom:14px;font-size:13px">
-                Register your SHG with a 10-digit mobile number and a 4-digit PIN. You register only once on this device.
+                Register once with your mobile number and a 6-digit PIN. The same login works on every device and can hold several SHGs.
               </p>
               ${authInfo ? `<div class="ok-box">${esc(authInfo)}</div>` : ''}
               ${authError ? `<div class="err-box">${esc(authError)}</div>` : ''}
@@ -1732,12 +1741,12 @@
                 </div>
                 <div class="r" style="margin:0 0 12px">
                   <div class="fg">
-                    <label for="reg_pin">Create 4-Digit PIN</label>
-                    <input id="reg_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password" required>
+                    <label for="reg_pin">Create 6-digit PIN</label>
+                    <input id="reg_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" autocomplete="new-password" required>
                   </div>
                   <div class="fg">
-                    <label for="reg_pin2">Confirm 4-Digit PIN</label>
-                    <input id="reg_pin2" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password" required>
+                    <label for="reg_pin2">Confirm 6-digit PIN</label>
+                    <input id="reg_pin2" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" autocomplete="new-password" required>
                   </div>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer">
@@ -1771,13 +1780,13 @@
               renderAuth();
               return;
             }
-            if (!/^\d{4}$/.test(pin)) {
-              authError = 'Please create a valid 4-digit numeric PIN.';
+            if (!/^\d{6}$/.test(pin)) {
+              authError = 'Please create a PIN of 6 digits.';
               renderAuth();
               return;
             }
             if (pin !== pin2) {
-              authError = 'Create 4-Digit PIN and Confirm 4-Digit PIN do not match.';
+              authError = 'The two PINs are not the same.';
               renderAuth();
               return;
             }
@@ -1790,7 +1799,22 @@
               return;
             }
 
+            const go = regForm.querySelector('[type=submit]');
+            go.disabled = true;
+            go.textContent = 'Registering…';
+            const online = await account.register(mob, pin);
+            if (online.error) {
+              authError = online.error;
+              renderAuth();
+              return;
+            }
             const hp = await hashPin(mob, pin);
+            if (online.token) {
+              account.enter(mob, hp, pin, online.token, keep, online.code);
+              if (shgName) { s.shg = shgName; saveAccountData(true); view(); }
+              showBanner(`Registration successful for +91 ${mob}! Welcome to your SHG Cash Book.`, 'ok');
+              return;
+            }
             const rec = {
               mobile: mob,
               pin: hp,
@@ -1833,7 +1857,7 @@
         6: !res.isTallied
       };
 
-      $('#nav').innerHTML = `<button type="button" class="${tab === SCAN_TAB ? 'on' : ''}" data-t="${SCAN_TAB}">Scan photos</button>` + TABS.map((x, i) =>
+      $('#nav').innerHTML = `<button type="button" class="${tab === SCAN_TAB ? 'on' : ''}" data-t="${SCAN_TAB}">Upload records</button>` + TABS.map((x, i) =>
         `<button type="button" class="${i === tab ? 'on' : ''}" data-t="${i}">${i + 1}. ${x}${tabHasErr[i] ? '<span class="err-dot" title="Mismatch / Validation Alert"></span>' : ''}</button>`
       ).join('');
 
@@ -1842,7 +1866,8 @@
       const wrap = (hd, rows, cls = '') => `<div style="overflow-x:auto"><table class="tb ${cls}"><tr>${hd.map(x => `<th>${x}</th>`).join('')}</tr>${rows}</table></div>`;
       let h = '';
 
-      if (tab === SCAN_TAB) h = scan.html();
+      account.badge();
+      if (tab === SCAN_TAB) h = account.card() + scan.html();
 
       // TAB 1: Members & Opening Internal Lending
       if (tab === 0) {
@@ -2096,6 +2121,7 @@
             <strong style="display:block;margin-bottom:6px">Backup &amp; Restore</strong>
             <div class="row2" style="margin:0 0 6px">
               <button type="button" class="b b-blue" data-backup>Download Backup</button>
+              <button type="button" class="g" data-versions>Earlier online copies</button>
               <button type="button" class="g" data-restore>Restore from Backup or PDF</button>
               <input type="file" id="restore_file" accept=".json,.pdf,application/json,application/pdf" multiple style="display:none">
             </div>
@@ -2759,17 +2785,12 @@
     function saveAccountData(silent = false) {
       if (!currentMobile) return;
       activeMonth().saved = true;
-      writeLocalAccount(currentMobile, {
-        mobile: currentMobile,
-        pin: currentPin,
-        data: s,
-        updatedAt: new Date().toISOString()
-      });
       dirty = false;
+      account.saved();
       if (!silent) {
         const res = analyzeMonth(s.activeYm);
         if (res.isTallied) {
-          showBanner(`Data saved on device for +91 ${currentMobile} (${formatYmLabel(s.activeYm)}). Cash Book tallied!`, 'ok');
+          showBanner(`Data saved for +91 ${currentMobile} (${formatYmLabel(s.activeYm)}). Cash Book tallied!`, 'ok');
         } else {
           showBanner(`Data saved for +91 ${currentMobile}, but Cash Book has mismatches marked in RED—please review.`, 'err');
         }
@@ -2780,23 +2801,15 @@
       if (!currentMobile) return;
       askConfirm(
         'Erase All Data',
-        `Are you sure you want to erase all data for +91 ${currentMobile}? This will permanently delete all saved months, member records, and Cash Book entries.`,
+        `Erase all months, members and entries of "${s.shg || 'this SHG'}"${account.isOnline() ? ', on this device, online and on your other devices, with its earlier copies' : ''}? This cannot be undone. Your login and other SHGs stay.`,
         'Yes, Erase All Data',
         true,
         () => {
-          s = createDefaultState();
-          const { y, m } = parseYm(s.activeYm);
-          repCfg = { mode: 'single', singleYm: s.activeYm, fromM: m, fromY: y, toM: m, toY: y };
-          writeLocalAccount(currentMobile, {
-            mobile: currentMobile,
-            pin: currentPin,
-            data: s,
-            updatedAt: new Date().toISOString()
-          });
           dirty = false;
+          account.erase();
           tab = 0;
           view();
-          showBanner('All data has been permanently erased.', 'ok');
+          showBanner(account.isOnline() ? 'Erased here. The online copy is removed as soon as there is internet.' : 'All data of this SHG has been erased.', 'ok');
         }
       );
     }
@@ -2804,6 +2817,7 @@
     function lockSession() {
       const performLock = () => {
         if (currentMobile) setLastMobile(currentMobile);
+        account.end();
         setSession('');
         currentMobile = null;
         currentPin = null;
@@ -3010,13 +3024,7 @@
             s = normalizeState(data);
             const { y, m } = parseYm(s.activeYm);
             repCfg = { mode: 'single', singleYm: s.activeYm, fromM: m, fromY: y, toM: m, toY: y };
-            writeLocalAccount(currentMobile, {
-              mobile: currentMobile,
-              pin: currentPin,
-              data: s,
-              updatedAt: new Date().toISOString()
-            });
-            dirty = false;
+            saveAccountData(true);
             tab = 6;
             view();
             showBanner(`Backup restored (${nMonths} month(s)) and saved on this device.`, 'ok');
@@ -3054,11 +3062,17 @@
           renderAuth();
           return;
         }
+        const here = readLocalAccount(acc.mobile);
+        if (here) {
+          authError = 'This mobile number already has a login on this device. Log in, then use "Restore from Backup or PDF" in the Cash Book tab.';
+          renderAuth();
+          return;
+        }
         writeLocalAccount(acc.mobile, { mobile: acc.mobile, pin: String(acc.pin), data, updatedAt: new Date().toISOString() });
         setLastMobile(acc.mobile);
         setSession('');
         authError = '';
-        authInfo = `Account restored for +91 ${acc.mobile} with all saved months. Enter your 4-digit PIN to login.`;
+        authInfo = `Account restored for +91 ${acc.mobile} with all saved months. Enter your PIN to login.`;
         authMode = 'login';
         renderAuth();
       };

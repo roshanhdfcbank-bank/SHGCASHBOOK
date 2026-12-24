@@ -266,7 +266,7 @@
           log.push(sig);
         };
         if ((filled && log.includes(sig)) || same) {
-          add(ym, tab, what, 'already', touched.has(id) ? 'It appears twice in these photos and was counted once.' : note);
+          add(ym, tab, what, 'already', touched.has(id) ? 'It appears twice in these records and was counted once.' : note);
         } else if (!filled) {
           set();
           touched.add(id);

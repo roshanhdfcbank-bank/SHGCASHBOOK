@@ -14,7 +14,7 @@ export class ScanError extends Error {}
  * Reads photos into a Reading. After each read the sums are checked against the totals on the page;
  * if they do not agree, Claude is told where and looks again.
  */
-export async function readPhotos({ images, context }, { client = new Anthropic(), onStep = async () => {} } = {}) {
+export async function readPhotos({ images, sheets = [], context }, { client = new Anthropic(), onStep = async () => {} } = {}) {
   const messages = [{
     role: 'user',
     content: [
@@ -22,13 +22,14 @@ export async function readPhotos({ images, context }, { client = new Anthropic()
         { type: 'text', text: `Photo ${i + 1}:` },
         { type: 'image', source: { type: 'base64', media_type: im.type, data: im.data } }
       ]),
-      { type: 'text', text: firstMessage(context, images.length) }
+      ...sheets.map(sh => ({ type: 'text', text: `Excel file "${sh.name}":\n${sh.text}` })),
+      { type: 'text', text: firstMessage(context, images.length, sheets.length) }
     ]
   }];
 
   let best = null;
   for (let read = 1; read <= MAX_READS; read++) {
-    await onStep(read === 1 ? 'Reading the photos' : 'Totals did not agree. Looking at the photos again');
+    await onStep(read === 1 ? 'Reading your records' : 'Totals did not agree. Looking at them again');
     let result;
     try {
       result = await ask(client, messages);

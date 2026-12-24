@@ -1,28 +1,26 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { reply, withAndroid } from './http.mjs';
 import { readPhotos, ScanError } from './read-photos.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const MAX_PHOTOS = 6;
+export const MAX_SHEETS = 3;
 
 const Request = z.object({
   images: z.array(z.object({
     type: z.enum(['image/jpeg', 'image/png', 'image/webp']),
     data: z.string().min(1).regex(/^[A-Za-z0-9+/]+=*$/)
-  })).min(1).max(MAX_PHOTOS),
+  })).max(MAX_PHOTOS),
+  sheets: z.array(z.object({ name: z.string().max(200), text: z.string().min(1).max(150000) })).max(MAX_SHEETS).default([]),
   context: z.object({
     shg: z.string().max(200),
     ym: z.string().regex(/^\d{4}-\d{2}$/),
     today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     members: z.array(z.object({ id: z.number().int(), name: z.string().max(200), name_as: z.string().max(200) })).max(200)
   })
-});
+}).refine(r => r.images.length + r.sheets.length > 0);
 
-// The Android app's screens live at this fixed address inside the phone, so the browser rules
-// need this site to say that it may call. The access code is still required.
-const ANDROID_APP = 'https://appassets.androidplatform.net';
-
-const reply = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const sha = s => createHash('sha256').update(String(s)).digest();
 
 /**
@@ -49,16 +47,7 @@ export function createJobs({ store, launch, read = readPhotos }) {
     await Promise.all(old.map(k => store.delete(k)));
   }
 
-  async function handle(req) {
-    const res = req.method === 'OPTIONS' ? new Response(null, { status: 204 }) : await answer(req);
-    if (req.headers.get('origin') === ANDROID_APP) {
-      res.headers.set('access-control-allow-origin', ANDROID_APP);
-      res.headers.set('access-control-allow-methods', 'GET, POST, DELETE');
-      res.headers.set('access-control-allow-headers', 'content-type, x-scan-code');
-      res.headers.set('access-control-max-age', '86400');
-    }
-    return res;
-  }
+  const handle = req => withAndroid(req, answer);
 
   async function answer(req) {
     const no = refuse(req);
@@ -67,11 +56,11 @@ export function createJobs({ store, launch, read = readPhotos }) {
 
     if (req.method === 'POST') {
       const parsed = Request.safeParse(await req.json().catch(() => null));
-      if (!parsed.success) return reply(400, { error: `Please send 1 to ${MAX_PHOTOS} photos.` });
+      if (!parsed.success) return reply(400, { error: `Please send up to ${MAX_PHOTOS} photos and up to ${MAX_SHEETS} Excel files.` });
       await removeOld().catch(e => console.error('Cleaning old jobs failed:', e));
       const jobId = `${Date.now()}-${randomUUID()}`;
       await store.set(`photos-${jobId}`, parsed.data);
-      await store.set(`job-${jobId}`, { state: 'waiting', step: 'Photos received' });
+      await store.set(`job-${jobId}`, { state: 'waiting', step: 'Files received' });
       try {
         await launch(jobId);
       } catch (e) {

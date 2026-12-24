@@ -1,4 +1,5 @@
-/* The "Scan photos" tab: takes photos, sends them to the agent, and fills the cash book from the answer.
+/* The "Upload records" tab: takes photos and Excel files and fills the cash book from them.
+   The app's own Excel form is read on the device. Photos and other Excel files go to the agent.
    Uses these from index.html: s, currentMobile, view, esc, showBanner, askConfirm, analyzeMonth, ... */
 const SCAN_TAB = 7;
 const scan = (() => {
@@ -6,11 +7,13 @@ const scan = (() => {
   const JOB_KEY = 'shgcb_scan_job';
   const URL_KEY = 'shgcb_agent_url';
   const MAX_PHOTOS = 6;
+  const MAX_SHEETS = 3;
   const MAX_TOTAL = 5200000; // base64 characters in one upload; the server accepts 6 MB
   const MAX_EACH = 1600000;
   const GIVE_UP_MS = 14 * 60 * 1000;
 
   let photos = [];      // { type, data, url }
+  let sheets = [];      // { name, text }: Excel files that are not the app's form
   let busy = '';        // what is happening now
   let error = '';
   let askCode = false;
@@ -81,7 +84,84 @@ const scan = (() => {
     if (thenRead && photos.length && !error) start();
   }
 
+  // ---------- Excel files ----------
+  let unzipper = null;
+  function loadUnzip() {
+    if (window.fflate) return Promise.resolve();
+    return unzipper || (unzipper = new Promise((ok, no) => {
+      const el = document.createElement('script');
+      el.src = 'lib/fflate.min.js';
+      el.onload = ok;
+      el.onerror = () => { unzipper = null; no(new Error('The Excel reader could not be loaded. Connect to the internet and try again.')); };
+      document.head.appendChild(el);
+    }));
+  }
+
+  async function addSheets(files) {
+    const mine = owner();
+    error = '';
+    if (files.length + sheets.length > MAX_SHEETS) {
+      error = `Up to ${MAX_SHEETS} Excel files can be read at a time.`;
+      refresh();
+      return;
+    }
+    setBusy('Opening the Excel files');
+    const forms = [];
+    const others = [];
+    try {
+      await loadUnzip();
+      for (const f of files) {
+        try {
+          if (f.size > 15 * 1024 * 1024) throw new Excel.ExcelError('This Excel file is too large.');
+          const book = Excel.open(new Uint8Array(await f.arrayBuffer()), window.fflate.unzipSync);
+          if (Excel.isForm(book)) forms.push({ name: f.name, sheets: book });
+          else others.push({ name: f.name.slice(0, 200), text: Excel.asText(book) });
+        } catch (e) {
+          if (!(e instanceof Excel.ExcelError)) console.error(e);
+          throw new Error(`${f.name}: ${e instanceof Excel.ExcelError ? e.message : 'This file could not be read.'} Nothing was changed.`);
+        }
+      }
+    } catch (e) {
+      if (owner() === mine) { error = e.message; setBusy(''); }
+      return;
+    }
+    if (owner() !== mine) return;
+    setBusy('');
+    const next = () => {
+      sheets.push(...others);
+      if (others.length) { start(); return; }
+      if (report) report.form = false;
+      refresh();
+    };
+    if (!forms.length) { next(); return; }
+    const { reading, problems } = Excel.readForms(forms, s.activeYm);
+    const fillForms = () => {
+      if (reading.months.length) fill(reading, problems, true);
+      else { error = problems.join(' ') || 'The form is empty.'; refresh(); }
+      next();
+    };
+    const other = reading.shg_name && s.shg && ScanPlace.nameKey(reading.shg_name) !== ScanPlace.nameKey(s.shg);
+    if (other) {
+      askConfirm('Is this the right SHG?', `The form is for "${reading.shg_name}", but the cash book of "${s.shg}" is open. Use "My SHGs" to open another one.`,
+        `Put it in "${s.shg}"`, true, fillForms);
+    } else fillForms();
+  }
+
+  async function getForm() {
+    try {
+      const res = await fetch('SHG_Cashbook_Form.xlsx');
+      if (!res.ok) throw new Error('missing');
+      const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      await saveFileBlob('SHG_Cashbook_Form.xlsx', new Blob([await res.arrayBuffer()], { type }));
+    } catch (e) {
+      error = 'The form could not be loaded. Connect to the internet and try again.';
+      refresh();
+    }
+  }
+
   // ---------- Agent ----------
+  /** A reading belongs to one SHG of one login. */
+  const owner = () => (currentMobile ? `${currentMobile}/${account.bookId()}` : '');
   async function call(method, query, body) {
     let res;
     try {
@@ -105,16 +185,17 @@ const scan = (() => {
   }
 
   async function start() {
-    if (busy || !photos.length) return;
+    if (busy || !(photos.length + sheets.length)) return;
     if (!ready()) { askCode = true; refresh(); return; }
-    const owner = currentMobile;
+    const mine = owner();
     error = '';
-    report = null;
-    setBusy('Sending photos');
+    if (!report || !report.form) report = null;
+    setBusy('Sending your records');
     try {
       const now = new Date();
       const { id } = await call('POST', '', {
         images: photos.map(p => ({ type: p.type, data: p.data })),
+        sheets,
         context: {
           shg: s.shg || '',
           ym: s.activeYm,
@@ -122,8 +203,8 @@ const scan = (() => {
           members: s.mem.filter(m => m.n || m.as).map(m => ({ id: m.id, name: m.n, name_as: m.as }))
         }
       });
-      write(JOB_KEY, JSON.stringify({ id, owner, at: Date.now() }));
-      await follow(id, owner, Date.now());
+      write(JOB_KEY, JSON.stringify({ id, owner: mine, at: Date.now() }));
+      await follow(id, mine, Date.now());
     } catch (e) {
       fail(e);
     }
@@ -138,11 +219,11 @@ const scan = (() => {
     setBusy('');
   }
 
-  async function follow(id, owner, startedAt) {
-    setBusy('Reading the photos');
+  async function follow(id, mine, startedAt) {
+    setBusy('Reading your records');
     for (;;) {
       await wait(3000);
-      if (currentMobile !== owner) { busy = ''; return; } // logged out: resume() picks it up at the next login
+      if (owner() !== mine) { busy = ''; return; } // logged out: resume() picks it up at the next login
       let job;
       try {
         job = await call('GET', '?id=' + encodeURIComponent(id));
@@ -150,7 +231,7 @@ const scan = (() => {
         if (!e.offline || Date.now() - startedAt > GIVE_UP_MS) { write(JOB_KEY, ''); throw e; }
         continue;
       }
-      if (currentMobile !== owner) { busy = ''; return; }
+      if (owner() !== mine) { busy = ''; return; }
       if (job.state === 'done') {
         write(JOB_KEY, '');
         fill(job.reading, job.problems || []);
@@ -169,17 +250,18 @@ const scan = (() => {
   /** Phones often close a page while it waits. Continue the reading when the user comes back. */
   function resume() {
     photos = [];
+    sheets = [];
     error = '';
     report = null;
     askCode = false;
     if (busy) return;
     let job = null;
     try { job = JSON.parse(read(JOB_KEY)); } catch (e) {}
-    if (job && job.owner === currentMobile) follow(job.id, job.owner, job.at).catch(fail);
+    if (job && job.owner === owner()) follow(job.id, job.owner, job.at).catch(fail);
   }
 
   // ---------- Filling the cash book ----------
-  function fill(reading, problems) {
+  function fill(reading, problems, form) {
     const before = JSON.stringify(s);
     const next = JSON.parse(before);
     const live = s;
@@ -194,10 +276,18 @@ const scan = (() => {
     } catch (e) {
       s = live;
       console.error(e);
-      throw new Error('The photos were read but could not be put in the cash book. Nothing was changed.');
+      throw new Error('Your records were read but could not be put in the cash book. Nothing was changed.');
     }
-    report = { ...result, problems, before, data: s };
+    // A form filled just before stays in the same report, so one undo takes back everything.
+    if (report && report.form && report.data === live) {
+      result.rows.unshift(...report.rows);
+      result.checks = [...report.checks.filter(c => !result.checks.some(x => x.ym === c.ym && x.name === c.name)), ...result.checks];
+      result.months = [...new Set([...report.months, ...result.months])].sort();
+      report = { ...result, problems: [...report.problems, ...problems], before: report.before, data: s };
+    } else report = { ...result, problems, before, data: s, form: !!form };
+    recheck();
     photos = [];
+    sheets = [];
     busy = '';
     error = '';
     useMonth(s.activeYm);
@@ -212,14 +302,24 @@ const scan = (() => {
     repCfg = { mode: 'single', singleYm: ym, fromM: m, fromY: y, toM: m, toY: y };
   }
 
+  /** Compares with the paper's totals again after a value has changed. */
+  function recheck() {
+    report.checks = report.checks.map(c => {
+      const d = analyzeMonth(c.ym);
+      const app = c.name === 'Closing cash' ? d.cl.c : c.name === 'Closing bank' ? d.cl.b
+        : Object.values(d.memberOut).reduce((a, v) => a + v, 0);
+      return { ...c, app, ok: app === c.paper };
+    });
+  }
+
   function undo() {
-    askConfirm('Undo this scan', 'The cash book goes back to how it was before these photos. Anything you changed after the scan is also undone.', 'Undo scan', true, () => {
+    askConfirm('Undo this upload', 'The cash book goes back to how it was before these records. Anything you changed after that is also undone.', 'Undo upload', true, () => {
       s = normalizeState(JSON.parse(report.before));
       report = null;
       useMonth(s.activeYm);
       saveAccountData(true);
       view();
-      showBanner('The scan was undone.', 'ok');
+      showBanner('The upload was undone.', 'ok');
     });
   }
 
@@ -228,7 +328,7 @@ const scan = (() => {
     const colour = r.status === 'conflict' || r.status === 'missed' ? 'var(--bad)' : r.note && r.status === 'placed' ? 'var(--amber)' : 'var(--mut)';
     return `<li style="margin:0 0 8px;line-height:1.4">${esc(r.what)}`
       + (r.note ? `<br><small style="color:${colour}">${esc(r.note)}</small>` : '')
-      + (r.use ? `<br><button type="button" class="g" data-scan-use="${i}" style="margin-top:4px">Use the photo's value</button>` : '')
+      + (r.use ? `<br><button type="button" class="g" data-scan-use="${i}" style="margin-top:4px">Use the new value</button>` : '')
       + '</li>';
   }
 
@@ -254,7 +354,7 @@ const scan = (() => {
       ${report.months.length ? `<p class="m" style="margin:0 0 8px">${report.months.map(formatYmLabel).join(', ')}</p>` : ''}
       ${wrong.length ? `<div class="err-box">The cash book does not match the paper yet:<br>${wrong.map(c => esc(checkLine(c))).join('<br>')}</div>` : ''}
       ${right.length ? `<div class="ok-box">Matches the paper:<br>${right.map(c => esc(checkLine(c))).join('<br>')}</div>` : ''}
-      ${report.problems.length ? `<div class="err-box">Some totals did not agree when the photos were read:<br>${report.problems.map(esc).join('<br>')}</div>` : ''}
+      ${report.problems.length ? `<div class="err-box">Please check:<br>${report.problems.map(esc).join('<br>')}</div>` : ''}
       ${part('Different from what was saved', conflict, true)}
       ${part('Not put anywhere', missed, true)}
       ${part('Please check these', doubt, true)}
@@ -262,7 +362,7 @@ const scan = (() => {
       ${part('Already in the cash book', already, false)}
       <div class="row2">
         ${report.months.length ? '<button type="button" class="b" data-goto-tab="6">Open cash book</button>' : ''}
-        <button type="button" class="g" data-scan-undo>Undo this scan</button>
+        <button type="button" class="g" data-scan-undo>Undo this upload</button>
       </div>
     </div>`;
   }
@@ -283,28 +383,36 @@ const scan = (() => {
     const pickers = `<div class="row2">
         <button type="button" class="b" data-scan-camera>Take a photo</button>
         <button type="button" class="b b-blue" data-scan-gallery>Choose photos</button>
-        ${photos.length ? `<button type="button" class="b" data-scan-start>Read ${photos.length === 1 ? 'this photo' : `these ${photos.length} photos`}</button>` : ''}
+        <button type="button" class="b b-blue" data-scan-excel>Upload Excel (up to ${MAX_SHEETS})</button>
+        ${photos.length + sheets.length ? '<button type="button" class="b" data-scan-start>Read these records</button>' : ''}
       </div>`;
     return `<div class="card card-blue">
-        <h3>Fill the cash book from photos</h3>
-        <p class="m" style="margin:0 0 6px">Photograph the cash book page, savings sheet, loan ledger or bank passbook. The entries go to their places by themselves. Up to ${MAX_PHOTOS} photos at a time.</p>
+        <h3>Fill the cash book from photos or Excel</h3>
+        <p class="m" style="margin:0 0 6px">Photograph the cash book page, savings sheet, loan ledger or bank passbook, up to ${MAX_PHOTOS} photos at a time, or upload up to ${MAX_SHEETS} Excel files. The entries go to their places by themselves.</p>
+        <p style="margin:0 0 6px"><button type="button" class="g" data-scan-form>Get the Excel form</button> <small class="m">Every amount has its fixed place. The form is read on this device, without the photo agent.</small></p>
         ${error ? `<div class="err-box" role="alert">${esc(error)}</div>` : ''}
         ${thumbs}
+        ${sheets.length ? `<p style="margin:0 0 6px">${sheets.map(x => esc(x.name)).join('<br>')}</p>` : ''}
         ${busy
           ? `<div class="ok-box" role="status">${esc(busy)}…<br><small>This can take a few minutes. You can use the other tabs meanwhile.</small></div>`
           : askCode ? codeForm : pickers}
         <input type="file" id="scan_camera" accept="image/*" capture="environment" style="display:none">
+        <input type="file" id="scan_excel" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple style="display:none">
         <input type="file" id="scan_gallery" accept="image/*" multiple style="display:none">
         ${inApp && !busy && !askCode ? '<p style="margin:0 0 8px"><button type="button" class="g" data-scan-setup>Agent address and code</button></p>' : ''}
-        <small class="m">Photos and member names are sent to Claude (Anthropic) for reading. This site deletes the photos when reading starts.</small>
+        <small class="m">Photos, member names and Excel files other than the form are sent to Claude (Anthropic) for reading. This site deletes them when reading starts.</small>
       </div>
       ${report && report.data === s ? reportHtml() : ''}`;
   }
 
   document.addEventListener('change', e => {
-    if (e.target.id !== 'scan_camera' && e.target.id !== 'scan_gallery') return;
+    if (!['scan_camera', 'scan_gallery', 'scan_excel'].includes(e.target.id)) return;
     const files = [...e.target.files];
     e.target.value = '';
+    if (e.target.id === 'scan_excel') {
+      if (files.length && !busy) addSheets(files);
+      return;
+    }
     // Chosen photos are read straight away. The camera gives one page at a time, so wait for the button.
     if (files.length && !busy) addPhotos(files, e.target.id === 'scan_gallery');
   });
@@ -320,7 +428,7 @@ const scan = (() => {
     write(CODE_KEY, document.getElementById('scan_code').value.trim());
     askCode = false;
     error = '';
-    if (photos.length) start(); else refresh();
+    if (photos.length + sheets.length) start(); else refresh();
   });
 
   document.addEventListener('click', e => {
@@ -329,6 +437,8 @@ const scan = (() => {
     const x = b.dataset;
     if ('scanCamera' in x) document.getElementById('scan_camera').click();
     else if ('scanGallery' in x) document.getElementById('scan_gallery').click();
+    else if ('scanExcel' in x) document.getElementById('scan_excel').click();
+    else if ('scanForm' in x) getForm();
     else if ('scanStart' in x) start();
     else if (x.scanDrop != null) { photos.splice(+x.scanDrop, 1); refresh(); }
     else if ('scanSetup' in x) { askCode = true; error = ''; refresh(); }
@@ -338,17 +448,12 @@ const scan = (() => {
       r.use();
       r.use = null;
       r.status = 'placed';
-      r.note = 'Changed to the photo\'s value.';
-      report.checks = report.checks.map(c => {
-        const d = analyzeMonth(c.ym);
-        const app = c.name === 'Closing cash' ? d.cl.c : c.name === 'Closing bank' ? d.cl.b
-          : Object.values(d.memberOut).reduce((a, v) => a + v, 0);
-        return { ...c, app, ok: app === c.paper };
-      });
+      r.note = 'Changed to the new value.';
+      recheck();
       saveAccountData(true);
       view();
     }
   });
 
-  return { html, resume, inApp, agentUrl };
+  return { html, resume, inApp, agentUrl, isBusy: () => !!busy };
 })();
