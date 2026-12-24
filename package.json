@@ -4,13 +4,14 @@
   "version": "1.0.0",
   "description": "SHG Cash Book that fills itself from photos and Excel files",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "@netlify/blobs": "^11.1.15",
     "zod": "^4.6.7"
   }

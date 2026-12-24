@@ -1,15 +1,15 @@
 # SHG Cash Book
 
-A cash book for self help groups that fills itself from Excel files, printed pages and a paper form filled by hand. It reads everything on the phone or computer itself: no AI service, no account elsewhere, no daily limit, and no photo or file leaves the device.
+A cash book for self help groups that fills itself from photos of handwritten records, from printed pages and from Excel files. Users need only their login in the app, no account anywhere else.
 
 ## What it can read
 
 | Record | How | What to expect |
 |---|---|---|
 | **Excel or CSV**, up to 3 files | Any table with headings such as Date, Member, Savings, Principal, Interest, Loan, Particulars, Receipt, Payment, or the app's **Excel form** | Exact. Lines that fit no rule are listed, never guessed |
-| **Handwriting** | Only on the app's **paper form**: print it, one digit in each box, photograph it | Good, not perfect. Every number is shown beside its picture before it is added |
-| **Printed or typed tables** in English, such as a bank statement | Photo or PDF scan, up to 6 pages | Good on a clear photo. Every cell is shown for checking |
-| **An ordinary handwritten register** | Cannot be read | The app says so and offers the forms |
+| **Handwritten registers**, minutes, savings sheets, loan ledgers in Assamese, Bengali, Hindi or English | Photo or PDF scan, up to 6 pages. Needs internet | Every value is shown below the page for checking before it is added. Unclear ones are marked red |
+| **Paper form** of the app: one digit in each box | Photo. Works without internet | Every number is shown beside its picture for checking |
+| **Printed or typed tables** in English, such as a bank statement | Photo or PDF scan, up to 6 pages | Read like handwriting. Without internet the device reads it by itself, in English only |
 
 A reading never replaces a different value that is already saved: it shows both and lets you choose. Reading a page twice does not count it twice. **Undo this upload** takes everything back.
 
@@ -40,7 +40,16 @@ The copies are in the site's Netlify Blobs store `cash-books`. PINs, recovery co
 
 ## Put it online (Netlify)
 
-Logins and online copies need the small server part, so dragging the folder to Netlify Drop or using GitHub Pages is not enough. In Netlify choose **Add new project > Import an existing project** and pick this repository. The settings come from `netlify.toml`; there is nothing else to set and no key to buy.
+Logins and online copies need the small server part, so dragging the folder to Netlify Drop or using GitHub Pages is not enough. In Netlify choose **Add new project > Import an existing project** and pick this repository. The settings come from `netlify.toml`; there is nothing else to set.
+
+Handwriting is read by Google Gemini through Netlify's AI Gateway, which needs no key and is paid from the Netlify plan's monthly credits. Deploys and visits use the same credits. **When the credits are used up, handwriting stops and Netlify may pause the whole site until the next month**, so keep an eye on the usage page of the Netlify team. These environment variables change the defaults:
+
+| Name | Default | Meaning |
+|---|---|---|
+| `SCAN_LOGIN_LIMIT` | 30 | Uploads of handwriting per login and day |
+| `SCAN_SITE_LIMIT` | 60 | Uploads of handwriting per day for the whole site |
+| `SCAN_MODEL` | `gemini-3.8-flash` | The Gemini model |
+| `GEMINI_API_KEY` | from Netlify | Your own Google key, billed by Google instead of Netlify |
 
 If the web address changes, use **Download Backup** on the old one and restore it on the new one.
 
@@ -65,7 +74,7 @@ The website works in any current browser. On an iPhone or iPad, open it in Safar
 
 ## Android app
 
-`android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book and all reading work without internet. Logins on several devices need the Netlify site above, so build the app with its address (see below).
+`android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book, Excel files and the paper form work without internet. Handwriting and logins on several devices need the Netlify site above, so build the app with its address (see below).
 
 PDFs, CSV files and backups are shared with WhatsApp (or WhatsApp Business, or the phone's list of apps when neither is installed).
 
@@ -97,13 +106,13 @@ Releases are signed with `android/shg-signing-key.jks`, described by `android/ke
 
 ## Privacy
 
-Photos, Excel files and PDFs are read on the device and sent nowhere. The entries of each SHG are kept online for its login, as described above.
+Excel files, cash book PDFs and the paper form are read on the device. Photos of other pages go to the site and from there to Google Gemini through Netlify's AI Gateway. The site deletes each photo as soon as its reading starts, and the result when the app has fetched it, at the latest after a day. The entries of each SHG are kept online for its login, as described above.
 
 ## Run it on a computer
 
 ```
 npm install
-npm start        # http://localhost:8080
+npm start        # http://localhost:8080, for handwriting set GEMINI_API_KEY first
 npm test
 ```
 
@@ -111,6 +120,9 @@ npm test
 
 | Path | What it does |
 |---|---|
+| `agent/read-photos.mjs`, `agent/prompt.mjs`, `agent/schema.mjs` | Reads handwriting with Gemini; what it is told and the shape of its answer |
+| `agent/jobs.mjs` | An upload becomes a job, because reading can take longer than a web request |
+| `public/reading-check.js` | The screen where the user checks what was read |
 | `agent/accounts.mjs` | Logins and online copies |
 | `netlify/functions/`, `server.mjs` | The server part on Netlify and on your computer |
 | `public/scan-place.js` | Puts a reading into the cash book |

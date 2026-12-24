@@ -37,11 +37,34 @@ const account = (() => {
         body: body ? JSON.stringify(body) : undefined
       });
       const json = await res.json().catch(() => null);
-      if (res.status === 429) return { status: 0, body: { error: 'Too many tries. Please wait a minute.' } };
+      if (res.status === 429) return { status: 0, body: { error: (json && json.error) || 'Too many tries. Please wait a minute.' } };
       return json && res.status < 500 ? { status: res.status, body: json } : { status: 0, body: {} };
     } catch (e) { return { status: 0, body: {} }; }
   }
   const sign = body => call('POST', '/api/login', body);
+
+  /** Asks the site something in the name of this login; signs in again when needed. */
+  async function ask(method, path, body) {
+    const mine = visit;
+    if (!me || !me.online) return { status: 401, body: { error: 'Reading handwriting needs a login that is kept online. Connect to the internet, press "Save online" on top and try again.' } };
+    for (let i = 0; i < 2; i++) {
+      if (!me.token) {
+        if (!typedPin) break;
+        const r = await sign({ do: 'login', mobile: currentMobile, pin: typedPin });
+        if (visit !== mine) return { status: 0, body: {} };
+        if (r.status !== 200) return r;
+        me.token = r.body.token;
+        me.backup = r.body.backup;
+        store();
+      }
+      const r = await call(method, path, body, me.token);
+      if (visit !== mine) return { status: 0, body: {} };
+      if (r.status !== 401) return r;
+      me.token = '';
+      store();
+    }
+    return { status: 401, body: { error: 'You were signed out. Please log out, log in with your PIN and send the photos again.' } };
+  }
 
   // ---------- On this device ----------
   function store() {
@@ -542,5 +565,5 @@ const account = (() => {
       <p class="m" style="margin:0 0 8px">With this 4-digit PIN you can open your account again if you forget your PIN or change your phone.</p>
       <button type="button" class="b" data-pins>Set backup PIN</button></div>` : '');
 
-  return { begin, end, saved, erase, login, register, enter, backupHash, badge, card, sync, bookId: () => (me ? me.book : ''), isOnline: () => !!(me && me.online) };
+  return { ask, begin, end, saved, erase, login, register, enter, backupHash, badge, card, sync, bookId: () => (me ? me.book : ''), isOnline: () => !!(me && me.online) };
 })();

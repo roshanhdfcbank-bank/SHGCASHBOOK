@@ -1,9 +1,13 @@
 /* The "Upload records" tab: takes photos, scans and Excel files and fills the cash book from them.
-   Everything is read on this device by page-read.js, excel.js and table.js; nothing is sent anywhere.
+   Excel files and the paper form are read on this device by excel.js, table.js and page-read.js. Other pages, such as
+   handwritten registers, go to the site's reading service (/api/scan) and come back as a reading for reading-check.js.
    Uses these from index.html: s, currentMobile, view, esc, showBanner, askConfirm, analyzeMonth, ... */
 const SCAN_TAB = 7;
 const scan = (() => {
   const URL_KEY = 'shgcb_agent_url';
+  const JOB_KEY = 'shgcb_scan_job';
+  const MAX_TOTAL = 5200000; // characters in one upload; the server accepts 6 MB
+  const GIVE_UP_MS = 14 * 60 * 1000;
   const MAX_PHOTOS = 6;
   const MAX_SHEETS = 3;
 
@@ -11,7 +15,7 @@ const scan = (() => {
   let busy = '';        // what is happening now
   let error = '';
   let askUrl = false;   // only in the Android app: the address of the website that keeps the online copies
-  let check = null;     // { owner, pages }: what was read from photos, waiting for the user's yes
+  let check = null;     // { owner, pages, reading, shots }: what was read from photos, waiting for the user's yes
   let report = null;    // { rows, checks, months, problems, before, data }: belongs to this exact `s`, so a restore hides it
 
   const read = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
@@ -63,12 +67,30 @@ const scan = (() => {
     error = '';
     report = null;
     setBusy('Reading');
+    // The Android app needs to know the site, and only an online login can use the reading service
+    if (inApp && !agentUrl()) { busy = ''; askUrl = true; refresh(); return; }
     try {
       const members = s.mem.filter(m => m.n || m.as);
-      const pages = await pageRead.read(photos, { shg: s.shg || '', members }, t => { if (owner() === mine) setBusy(t); });
+      const want = { shg: s.shg || '', members };
+      const say = t => { if (owner() === mine) setBusy(t); };
+      let pages = await pageRead.read(photos, want, say, Math.floor(MAX_TOTAL / photos.length));
       if (owner() !== mine) { busy = ''; return; }
-      check = { owner: mine, pages };
-      if (!pages.some(p => p.kind)) { error = pages.map((p, i) => `${pages.length > 1 ? `Page ${i + 1}: ` : ''}${p.error}`).join(' '); check = null; }
+      const shots = pages.filter(p => p.kind === 'photo').map(p => p.url);
+      let reading = null;
+      if (shots.length) {
+        try {
+          reading = await readOnline(shots, members, mine);
+        } catch (e) {
+          if (owner() !== mine) { busy = ''; return; }
+          // Without the service a printed table can still be read here
+          pages = await pageRead.read(photos, want, say).catch(() => []);
+          if (owner() !== mine) { busy = ''; return; }
+          if (!pages.some(p => p.kind)) throw e;
+        }
+        if (owner() !== mine) { busy = ''; return; }
+      }
+      check = { owner: mine, pages: pages.filter(p => p.kind !== 'photo'), reading, shots };
+      if (!reading && !pages.some(p => p.kind)) { error = pages.map((p, i) => `${pages.length > 1 ? `Page ${i + 1}: ` : ''}${p.error}`).join(' '); check = null; }
       photos = [];
     } catch (e) {
       console.error(e);
@@ -79,6 +101,57 @@ const scan = (() => {
     if (check) scrollTo(0, 0);
   }
 
+  // ---------- The reading service ----------
+  async function ask(method, query, body) {
+    const r = await account.ask(method, '/api/scan' + query, body);
+    if (r.status >= 200 && r.status < 300) return r.body;
+    if (!r.status && !r.body.error) throw Object.assign(new Error('No internet connection, or the site could not be reached. Reading handwriting needs internet. Your photos are still here. Please try again.'), { offline: true });
+    throw new Error(r.body.error || 'Handwriting could not be read just now. Please try again.');
+  }
+
+  async function readOnline(shots, members, mine) {
+    setBusy('Sending the pages');
+    const now = new Date();
+    const { id } = await ask('POST', '', {
+      images: shots.map(u => ({ type: 'image/jpeg', data: u.slice(u.indexOf(',') + 1) })),
+      context: {
+        shg: s.shg || '', ym: s.activeYm, today: iso(now.getFullYear(), now.getMonth(), now.getDate()),
+        members: members.map(m => ({ id: m.id, name: m.n || '', name_as: m.as || '' }))
+      }
+    });
+    write(JOB_KEY, JSON.stringify({ id, owner: mine, at: Date.now() }));
+    return follow(id, mine, Date.now());
+  }
+
+  /** Waits for a reading. Returns null when the user has gone to another SHG or logged out. */
+  async function follow(id, mine, startedAt) {
+    setBusy('Reading the handwriting');
+    for (;;) {
+      await new Promise(ok => setTimeout(ok, 2500));
+      if (owner() !== mine) return null; // resume() picks it up when the user comes back
+      let job;
+      try {
+        job = await ask('GET', '?id=' + encodeURIComponent(id));
+      } catch (e) {
+        if (owner() !== mine) return null;
+        if (e.offline && Date.now() - startedAt < GIVE_UP_MS) continue;
+        write(JOB_KEY, '');
+        throw e;
+      }
+      if (owner() !== mine) return null;
+      if (job.state === 'done' || job.state === 'failed') {
+        write(JOB_KEY, '');
+        ask('DELETE', '?id=' + encodeURIComponent(id)).catch(() => {});
+        if (job.state === 'failed') throw new Error(job.error);
+        const r = job.reading;
+        if (!r.months.length) throw new Error(`No entries were found on these pages. ${r.not_placed.map(x => `${x.text}: ${x.why}`).join(' ')}`.trim());
+        return r;
+      }
+      if (Date.now() - startedAt > GIVE_UP_MS) { write(JOB_KEY, ''); throw new Error('Reading took too long. Please try again with fewer photos.'); }
+      if (busy !== job.step) setBusy(job.step);
+    }
+  }
+
   /** Puts what the user has checked into the cash book. */
   function addChecked() {
     const forms = check.pages.filter(p => p.kind === 'form');
@@ -86,6 +159,9 @@ const scan = (() => {
     const bad = forms.some(p => p.values.some(v => v.value !== true && !/^\d*$/.test(v.value)));
     if (bad) { error = 'Please write only digits in the boxes marked in red.'; refresh(); return; }
     const parts = [];
+    if (check.reading) {
+      try { parts.push({ reading: readingCheck.finish(check.reading), problems: [] }); } catch (e) { error = e.message; refresh(); return; }
+    }
     if (forms.length) parts.push({ reading: PaperForm.toReading(forms.map(p => ({ ym: p.ym, values: p.values.filter(v => v.value !== '') })), ''), problems: [] });
     // Each page is a table of its own; a number is a number, everything else stays text
     if (tables.length) {
@@ -95,10 +171,11 @@ const scan = (() => {
         return row;
       }) }] })), { ym: s.activeYm, known: known() }));
     }
-    const other = forms.some(p => p.otherShg);
+    const read = check.reading && check.reading.shg_name;
+    const other = forms.some(p => p.otherShg) || (read && s.shg && ScanPlace.nameKey(read) !== ScanPlace.nameKey(s.shg));
     const go = () => { if (put(parts)) check = null; refresh(); };
     if (other) {
-      askConfirm('Is this the right SHG?', `This form was printed for a group with another name, but the cash book of "${s.shg || 'this SHG'}" is open.`, 'Add it here', true, go);
+      askConfirm('Is this the right SHG?', `These pages show a group with another name, but the cash book of "${s.shg || 'this SHG'}" is open.`, 'Add it here', true, go);
     } else go();
   }
 
@@ -199,12 +276,20 @@ const scan = (() => {
     setBusy('');
   }
 
+  /** Phones often close a page while it waits. Goes on with the reading when the user comes back. */
   function resume() {
     photos = [];
     error = '';
     report = null;
     check = null;
     askUrl = false;
+    if (busy) return;
+    let job = null;
+    try { job = JSON.parse(read(JOB_KEY)); } catch (e) {}
+    if (!job || job.owner !== owner()) return;
+    follow(job.id, job.owner, job.at)
+      .then(reading => { if (reading) check = { owner: job.owner, pages: [], reading, shots: [] }; }, e => { error = e.message; })
+      .then(() => { if (owner() === job.owner) setBusy(''); else busy = ''; });
   }
 
   // ---------- Filling the cash book ----------
@@ -282,7 +367,8 @@ const scan = (() => {
     }).join('');
     return `<div class="card card-emerald" id="scan_check">
       <h3>Please check before adding</h3>
-      <p class="m" style="margin:0 0 6px">Compare each number with its picture and correct it if needed. Red boxes were not clear. Clear a box to leave it out. Nothing is in the cash book yet.</p>
+      <p class="m" style="margin:0 0 6px">Compare each number with the page and correct it if needed. Red boxes were not clear. Clear a box to leave it out. Nothing is in the cash book yet.</p>
+      ${check.reading ? readingCheck.html(check.reading, check.shots) : ''}
       ${pages}
       ${error ? `<div class="err-box" role="alert">${esc(error)}</div>` : ''}
       <div class="row2"><button type="button" class="b" data-scan-add>Add to cash book</button><button type="button" class="g" data-scan-cancel>Cancel</button></div>
@@ -354,8 +440,9 @@ const scan = (() => {
         <h3>Fill the cash book from photos or Excel</h3>
         <ul class="m" style="margin:0 0 8px;padding-left:18px;line-height:1.5">
           <li><strong>Excel:</strong> any sheet with headings such as Date, Member, Savings, Principal, Interest, Loan, Particulars, Receipt, Payment. Or use the Excel form.</li>
-          <li><strong>Handwriting:</strong> print the paper form, fill it by hand and photograph it. An ordinary handwritten register cannot be read.</li>
-          <li><strong>Printed pages:</strong> photos or PDF scans of typed tables and bank statements in English.</li>
+          <li><strong>Handwriting:</strong> take a photo of your register, minutes, savings sheet or loan ledger, in Assamese, Bengali, Hindi or English. Hold the phone straight, in good light, one page in each photo.</li>
+          <li><strong>Printed pages:</strong> photos or PDF scans of passbooks and bank statements.</li>
+          <li><strong>Paper form:</strong> an extra form with boxes, which can be read without internet.</li>
         </ul>
         ${error ? `<div class="err-box" role="alert">${esc(error)}</div>` : ''}
         ${thumbs}
@@ -368,7 +455,7 @@ const scan = (() => {
         <input type="file" id="scan_excel" accept=".xlsx,.xlsm,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple style="display:none">
         <input type="file" id="scan_gallery" accept="image/*,application/pdf" multiple style="display:none">
         ${inApp && !busy && !askUrl ? '<p style="margin:0 0 8px"><button type="button" class="g" data-scan-setup>Website address</button></p>' : ''}
-        <small class="m">Everything is read on this device, without any daily limit. Your photos and files are not sent anywhere.</small>
+        <small class="m">Excel files and the paper form are read on this device. Photos of other pages are sent through this app's website to Google's reading service (Gemini), only to read them. The website deletes them straight after.</small>
       </div>
       ${report && report.data === s ? reportHtml() : ''}`;
   }
@@ -387,6 +474,7 @@ const scan = (() => {
   });
 
   document.addEventListener('change', e => {
+    if (check && check.reading && e.target.closest('#scan_check') && readingCheck.change(check.reading, e.target)) { refresh(); return; }
     if (!['scan_camera', 'scan_gallery', 'scan_excel'].includes(e.target.id)) return;
     const files = [...e.target.files];
     e.target.value = '';

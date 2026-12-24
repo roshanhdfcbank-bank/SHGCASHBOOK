@@ -1,5 +1,6 @@
-/* Reads photos and scans on the device: the app's paper form (paper-form.js) or a page with a printed table
-   (Tesseract and table.js). Nothing is sent anywhere. Uses pdfRead.makeWorker and saveFileBlob. */
+/* Reads photos and scans on the device: the app's paper form (paper-form.js) or, without internet, a page with a
+   printed table (Tesseract and table.js). Other pages are made ready for the reading service (agent/read-photos.mjs).
+   Uses pdfRead.makeWorker and saveFileBlob. */
 const pageRead = (() => {
   const EDGE = 3200;
   let net = null;
@@ -263,7 +264,22 @@ const pageRead = (() => {
    * pages: [{ name, file } or { name, canvas }]. Returns one result for each: { kind: 'form' | 'table', ... } to be
    * checked by the user, or { error }. members and shg are those of the open cash book.
    */
-  async function read(pages, want, say) {
+  /** Makes a page small enough to send, giving up as little detail as possible. */
+  function shrink(canvas, limit) {
+    let out = '';
+    for (const [edge, quality] of [[2400, 0.85], [2400, 0.7], [2000, 0.7], [1700, 0.65], [1400, 0.6]]) {
+      const k = Math.min(1, edge / Math.max(canvas.width, canvas.height));
+      const [c, g] = canvasOf(Math.max(1, Math.round(canvas.width * k)), Math.max(1, Math.round(canvas.height * k)));
+      g.drawImage(canvas, 0, 0, c.width, c.height);
+      out = c.toDataURL('image/jpeg', quality);
+      c.width = c.height = 0;
+      if (out.length <= limit) break;
+    }
+    return out;
+  }
+
+  /** With `limit`, pages that are not the paper form come back as { kind: 'photo', url } of at most that many characters. */
+  async function read(pages, want, say, limit) {
     const out = [];
     let worker = null;
     try {
@@ -273,9 +289,11 @@ const pageRead = (() => {
         await pause();
         const canvas = page.canvas || await open(page.file);
         const im = gray(canvas);
-        canvas.width = canvas.height = 0; // iPhones keep little memory for canvases
         const got = PaperForm.read(im, want, await digits());
+        const url = !got && limit ? shrink(canvas, limit) : '';
+        if (!url || !page.canvas) canvas.width = canvas.height = 0; // iPhones keep little memory for canvases
         if (got) { out.push(form(im, got, page.name)); continue; }
+        if (url) { out.push({ kind: 'photo', url }); continue; }
         say(`${of}reading the printed table`);
         await pause();
         if (!worker) worker = await pdfRead.makeWorker('eng', { tessedit_pageseg_mode: '11' });
