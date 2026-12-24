@@ -493,5 +493,5 @@ const pdfRead = (() => {
     return { pages, photos };
   }
 
-  return { pack, unpack, read, amount, date };
+  return { pack, unpack, read, amount, date, makeWorker };
 })();

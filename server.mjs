@@ -1,10 +1,9 @@
-// Runs the app and the agent on one computer: npm start, then open http://localhost:8080
+// Runs the app and its logins on one computer: npm start, then open http://localhost:8080
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAccounts, memoryStore } from './agent/accounts.mjs';
-import { createJobs } from './agent/jobs.mjs';
 
 const ROOT = fileURLToPath(new URL('./public', import.meta.url));
 const TYPES = {
@@ -14,22 +13,9 @@ const TYPES = {
 };
 const MAX_BODY = 8 * 1024 * 1024;
 
-export function startServer({ port = 8080, read } = {}) {
-  const data = new Map();
+export function startServer({ port = 8080 } = {}) {
   const accounts = createAccounts({ store: memoryStore() }); // gone when this program stops
-  const jobs = createJobs({
-    accounts,
-    read,
-    store: {
-      get: async k => data.get(k) ?? null,
-      set: async (k, v) => { data.set(k, v); },
-      delete: async k => { data.delete(k); },
-      list: async () => [...data.keys()]
-    },
-    launch: async id => { jobs.run(id).catch(e => console.error(e)); }
-  });
-
-  const api = { '/api/scan': jobs.handle, '/api/login': accounts.login, '/api/books': accounts.books };
+  const api = { '/api/login': accounts.login, '/api/books': accounts.books };
 
   const server = createServer(async (req, res) => {
     try {

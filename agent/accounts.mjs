@@ -1,10 +1,11 @@
-import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { reply, withAndroid } from './http.mjs';
 
 const MINUTE = 60 * 1000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const TOKEN_LIFE = 365 * DAY;
 const MAX_DEVICES = 10;
 const FREE_TRIES = 5;
@@ -13,12 +14,19 @@ const MAX_VERSIONS = 30;
 const MAX_BOOK_BYTES = 2 * 1024 * 1024;
 
 const mobile = z.string().regex(/^\d{10}$/);
-const pin = z.string().regex(/^\d{6}$/);
+const pin = z.string().regex(/^\d{4}(\d{2})?$/); // 6 digits: logins made before 4 digits became the rule
+const backup = z.string().regex(/^\d{4}$/);
 const Login = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('register'), mobile, pin }),
+  z.object({ do: z.literal('register'), mobile, pin, backup: backup.optional() }),
   z.object({ do: z.literal('login'), mobile, pin: z.string().max(20) }),
-  z.object({ do: z.literal('recover'), mobile, code: z.string().max(60), pin })
+  z.object({ do: z.literal('recover'), mobile, code: z.string().max(60), pin }),
+  z.object({ do: z.literal('change'), mobile, pin: z.string().max(20), newPin: pin.optional(), backup: backup.optional() })
 ]);
+
+/** PINs that everybody tries first: 1111, 1234, 4321. */
+const isEasy = p => /^(\d)\1+$/.test(p) || '01234567890'.includes(p) || '09876543210'.includes(p);
+const EASY = 'This PIN is too easy to guess. Please do not use 1234 or the same digit four times.';
+const SAME = 'The backup PIN must be different from the login PIN.';
 const Book = z.object({
   base: z.number().int().min(0),
   data: z.looseObject({ shg: z.string().max(200), mem: z.array(z.unknown()).max(500), months: z.record(z.string(), z.unknown()) })
@@ -35,9 +43,7 @@ async function opens(sealed, secret) {
   return timingSafeEqual(Buffer.from(sealed.hash, 'hex'), await scryptAsync(secret, sealed.salt, 32));
 }
 
-// No letters or digits that look alike on paper.
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const newCode = () => Array.from({ length: 16 }, () => LETTERS[randomInt(LETTERS.length)]).join('').replace(/(.{4})(?=.)/g, '$1-');
+// Logins made earlier have a recovery code of 16 letters and digits instead of a backup PIN. It still works.
 const plainCode = c => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /**
@@ -70,63 +76,91 @@ export function createAccounts({ store, now = Date.now }) {
     return { token, devices };
   }
 
+  /**
+   * Opens the login with its PIN ("pin") or its backup PIN ("code"). Short PINs are only safe because wrong
+   * tries lock them: 5 are free, then the wait doubles each time. The two have separate locks.
+   * Returns null when it is right, or the answer to send.
+   */
+  async function refuse(user, m, kind, secret) {
+    const [fails, until, first, most] = kind === 'pin' ? ['fails', 'until', 15 * MINUTE, DAY] : ['codeFails', 'codeUntil', HOUR, 7 * DAY];
+    // The try is counted before the PIN is looked at. Otherwise many guesses sent at once would count as one.
+    let wait = 0;
+    await change(m, u => {
+      wait = Math.max(0, (u[until] || 0) - now());
+      if (wait) return u;
+      const n = (u[fails] || 0) + 1;
+      return { ...u, [fails]: n, [until]: n >= FREE_TRIES ? now() + Math.min(most, first * 2 ** (n - FREE_TRIES)) : 0 };
+    });
+    if (wait) {
+      const minutes = Math.ceil(wait / MINUTE);
+      return reply(423, {
+        error: `Too many wrong PINs. Try again in ${minutes > 90 ? `${Math.ceil(minutes / 60)} hours` : `${minutes} minutes`}${kind === 'pin' ? ', or use "Forgot PIN"' : ''}.`,
+        reason: 'locked'
+      });
+    }
+    if (await opens(user[kind], secret)) return null;
+    return kind === 'pin' ? reply(401, { error: 'The PIN is not correct.', reason: 'pin' })
+      : reply(401, { error: 'The backup PIN is not correct.', reason: 'code' });
+  }
+  const unlocked = { fails: 0, until: 0, codeFails: 0, codeUntil: 0 };
+
   async function login(req) {
     if (req.method !== 'POST') return reply(405, { error: 'Not allowed.' });
     const parsed = Login.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return reply(400, { error: 'Please enter a 10-digit mobile number and a 6-digit PIN.' });
+    if (!parsed.success) return reply(400, { error: 'Please enter a 10-digit mobile number and 4-digit PINs.' });
     const q = parsed.data;
 
     if (q.do === 'register') {
-      const code = newCode();
+      if (isEasy(q.pin) || (q.backup && isEasy(q.backup))) return reply(400, { error: EASY, reason: 'easy' });
+      if (q.pin === q.backup) return reply(400, { error: SAME, reason: 'same' });
       const made = addDevice({ devices: [] });
-      const user = { pin: await seal(q.pin), code: await seal(plainCode(code)), devices: made.devices, fails: 0, until: 0, at: now() };
+      const [sealedPin, sealedCode] = await Promise.all([seal(q.pin), seal(q.backup || randomBytes(32).toString('hex'))]);
+      const user = { pin: sealedPin, code: sealedCode, backup: !!q.backup, devices: made.devices, ...unlocked, at: now() };
       if (!await store.put(userKey(q.mobile), user, { isNew: true })) {
         return reply(409, { error: 'This mobile number already has an online account. Please log in with its PIN.', reason: 'exists' });
       }
-      return reply(200, { token: made.token, code });
+      return reply(200, { token: made.token, backup: !!q.backup });
     }
 
     const hit = await store.get(userKey(q.mobile));
     if (!hit) return reply(404, { error: 'This mobile number has no online account yet.', reason: 'unknown' });
 
     if (q.do === 'recover') {
-      // The code has 80 random bits, so it cannot be guessed and needs no lock.
-      if (!await opens(hit.value.code, plainCode(q.code))) return reply(401, { error: 'The recovery code is not correct.', reason: 'code' });
-      const code = newCode();
-      const [sealedPin, sealedCode] = await Promise.all([seal(q.pin), seal(plainCode(code))]);
+      if (isEasy(q.pin)) return reply(400, { error: EASY, reason: 'easy' });
+      const code = plainCode(q.code);
+      if (hit.value.backup && code === q.pin) return reply(400, { error: SAME, reason: 'same' });
+      const no = await refuse(hit.value, q.mobile, 'code', code);
+      if (no) return no;
+      const sealedPin = await seal(q.pin);
       // Every other device is signed out: the old PIN may be known to someone else.
       let token = '';
       await change(q.mobile, u => {
         const made = addDevice({ devices: [] });
         token = made.token;
-        return { ...u, pin: sealedPin, code: sealedCode, devices: made.devices, fails: 0, until: 0 };
+        return { ...u, pin: sealedPin, devices: made.devices, ...unlocked };
       });
-      return reply(200, { token, code });
+      return reply(200, { token, backup: !!hit.value.backup });
     }
 
-    // The try is counted before the PIN is looked at. Otherwise many guesses sent at once would count as one.
-    let wait = 0;
-    await change(q.mobile, u => {
-      wait = Math.max(0, u.until - now());
-      if (wait) return u;
-      const fails = u.fails + 1;
-      return { ...u, fails, until: fails >= FREE_TRIES ? now() + Math.min(DAY, 15 * MINUTE * 2 ** (fails - FREE_TRIES)) : 0 };
-    });
-    if (wait) {
-      const minutes = Math.ceil(wait / MINUTE);
-      return reply(423, {
-        error: `Too many wrong PINs. Try again in ${minutes > 90 ? `${Math.ceil(minutes / 60)} hours` : `${minutes} minutes`}, or use your recovery code.`,
-        reason: 'locked'
-      });
+    if (q.do === 'change') {
+      if ([q.newPin, q.backup].some(p => p && isEasy(p))) return reply(400, { error: EASY, reason: 'easy' });
+      if (q.backup && q.backup === (q.newPin || q.pin)) return reply(400, { error: SAME, reason: 'same' });
     }
-    if (!await opens(hit.value.pin, q.pin)) return reply(401, { error: 'The PIN is not correct.', reason: 'pin' });
+    const no = await refuse(hit.value, q.mobile, 'pin', q.pin);
+    if (no) return no;
+    if (q.do === 'change') {
+      if (q.newPin && !q.backup && hit.value.backup && await opens(hit.value.code, q.newPin)) return reply(400, { error: SAME, reason: 'same' });
+      const [newPin, code] = await Promise.all([q.newPin && seal(q.newPin), q.backup && seal(q.backup)]);
+      await change(q.mobile, u => ({ ...u, ...unlocked, ...(newPin ? { pin: newPin } : {}), ...(code ? { code, backup: true } : {}) }));
+      return reply(200, { ok: true, backup: !!(code || hit.value.backup) });
+    }
     let token = '';
     await change(q.mobile, u => {
       const made = addDevice(u);
       token = made.token;
-      return { ...u, devices: made.devices, fails: 0, until: 0 };
+      return { ...u, devices: made.devices, ...unlocked };
     });
-    return reply(200, { token });
+    return reply(200, { token, backup: !!hit.value.backup });
   }
 
   /** The mobile number this request is signed in as, or null. */
@@ -212,29 +246,7 @@ export function createAccounts({ store, now = Date.now }) {
     return reply(405, { error: 'Not allowed.' });
   }
 
-  /**
-   * Reading costs the site's owner money and anyone can register, so readings are limited for each
-   * login and for the whole site. Counts one and returns '', or says why not.
-   */
-  async function countReading(m) {
-    const perLogin = Number(process.env.SCAN_LOGIN_LIMIT) || 10;
-    const perSite = Number(process.env.SCAN_SITE_LIMIT) || 30;
-    const key = `readings/${new Date(now()).toISOString().slice(0, 10)}`;
-    for (let i = 0; i < 8; i++) {
-      const hit = await store.get(key);
-      const c = hit ? hit.value : { all: 0, by: {} };
-      if ((c.by[m] || 0) >= perLogin) return `You can have records read ${perLogin} times a day. Please go on tomorrow, or use the Excel form, which has no limit.`;
-      if (c.all >= perSite) return 'The daily limit of this site for reading records is reached. Please go on tomorrow, or use the Excel form, which has no limit.';
-      const next = { all: c.all + 1, by: { ...c.by, [m]: (c.by[m] || 0) + 1 } };
-      if (await store.put(key, next, hit ? { etag: hit.etag } : { isNew: true })) {
-        if (!hit) await Promise.all((await store.list('readings/')).filter(k => k < key).map(k => store.delete(k)));
-        return '';
-      }
-    }
-    return 'The site is busy. Please try again.';
-  }
-
-  return { whose, countReading, login: req => withAndroid(req, login), books: req => withAndroid(req, books) };
+  return { login: req => withAndroid(req, login), books: req => withAndroid(req, books) };
 }
 
 /** The same store in memory, for one computer and for tests. */

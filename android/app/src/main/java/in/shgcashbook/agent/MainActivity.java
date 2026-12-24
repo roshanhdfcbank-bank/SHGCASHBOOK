@@ -32,10 +32,11 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
-/** Shows the cash book packed inside the app and gives it a camera, file picker and save dialog. */
+/** Shows the cash book packed inside the app and gives it a camera, file picker, sharing and a save dialog. */
 public class MainActivity extends ComponentActivity {
     private static final String HOST = WebViewAssetLoader.DEFAULT_DOMAIN;
     private static final String START = "https://" + HOST + "/assets/index.html";
@@ -54,7 +55,8 @@ public class MainActivity extends ComponentActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        clearPhotos();
+        clear(photoFolder());
+        clear(shareFolder());
 
         web = new WebView(this);
         FrameLayout frame = new FrameLayout(this);
@@ -140,8 +142,8 @@ public class MainActivity extends ComponentActivity {
                 if (params.isCaptureEnabled()) {
                     picker.launch(cameraIntent());
                 } else {
-                    boolean images = params.getAcceptTypes().length > 0
-                            && params.getAcceptTypes()[0].startsWith("image/");
+                    boolean images = params.getAcceptTypes().length > 0;
+                    for (String type : params.getAcceptTypes()) images &= type.startsWith("image/");
                     // Backup files often have no recognised type on Android, so show every file for them.
                     Intent open = new Intent(Intent.ACTION_GET_CONTENT)
                             .addCategory(Intent.CATEGORY_OPENABLE)
@@ -162,8 +164,12 @@ public class MainActivity extends ComponentActivity {
         return new File(getCacheDir(), "photos");
     }
 
-    private void clearPhotos() {
-        File[] old = photoFolder().listFiles();
+    private File shareFolder() {
+        return new File(getCacheDir(), "shared");
+    }
+
+    private void clear(File folder) {
+        File[] old = folder.listFiles();
         if (old == null) return;
         for (File f : old) {
             if (!f.delete()) f.deleteOnExit();
@@ -237,11 +243,53 @@ public class MainActivity extends ComponentActivity {
         Toast.makeText(this, text, Toast.LENGTH_LONG).show();
     }
 
-    /** What the page may ask of the phone: two things, neither of which reads anything. */
+    /** Opens WhatsApp with the file, or WhatsApp Business, or the list of apps that can send it. */
+    private void share(File file, String type) {
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".photos", file);
+        for (String app : new String[]{"com.whatsapp", "com.whatsapp.w4b", null}) {
+            Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType(type)
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri("", uri));
+            try {
+                startActivity(app == null ? Intent.createChooser(send, getString(R.string.share)) : send.setPackage(app));
+                saved(true);
+                return;
+            } catch (ActivityNotFoundException e) {
+                // not on this phone: try the next one
+            }
+        }
+        say(R.string.no_app);
+        saved(false);
+    }
+
+    /** What the page may ask of the phone: three things, none of which reads anything. */
     private final class Bridge {
         @JavascriptInterface
         public String agentUrl() {
             return BuildConfig.AGENT_URL;
+        }
+
+        @JavascriptInterface
+        public void shareFile(String name, String type, String base64) {
+            byte[] content = Base64.decode(base64, Base64.DEFAULT);
+            // Only a plain file name, so that nothing can be written outside the folder
+            String plain = name.replaceAll("[^\\p{L}\\p{M}\\p{N}._ -]", "_").replaceAll("^\\.+", "_");
+            File file = new File(shareFolder(), plain.isEmpty() ? "file" : plain);
+            boolean ok = shareFolder().isDirectory() || shareFolder().mkdirs();
+            if (ok) {
+                try (FileOutputStream out = new FileOutputStream(file)) {
+                    out.write(content);
+                } catch (IOException e) {
+                    ok = false;
+                }
+            }
+            boolean ready = ok;
+            runOnUiThread(() -> {
+                if (ready) share(file, type.split(";")[0]);
+                else saved(false);
+            });
         }
 
         @JavascriptInterface

@@ -4,6 +4,12 @@
     <!-- The only permission. Photos come from the phone's own camera app and picker. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Lets the app find WhatsApp, to share a cash book with it. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -28,7 +34,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Lets the camera app write its photo into this app's own temporary folder. -->
+        <!-- Lets the camera app write its photo here, and the app chosen for sharing read the shared file. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.photos"

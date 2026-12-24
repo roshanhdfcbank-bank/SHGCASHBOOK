@@ -4,7 +4,7 @@
    The open SHG is always the global `s`. `me` holds the rest: which SHG is open, the other SHGs, and for each
    the online version number it is based on. Changes are saved on the device first, then sent. */
 const account = (() => {
-  let me = null;        // { online, token, book, books: { id: { rev, dirty, at, data? } }, gone: [id] }; no data for the open one
+  let me = null;        // { online, token, backup, bk, book, books: { id: { rev, dirty, at, data? } }, gone: [id] }; no data for the open one
   let typedPin = '';    // only in memory, to get a new sign-in when the internet was away at login
   let last = '';        // the open SHG as it was last saved, to see whether anything changed
   let state = '';       // ok | busy | wait | signin | full
@@ -12,7 +12,6 @@ const account = (() => {
   let running = false;
   let again = false;
   let timer = 0;
-  let after = null;     // what to go on with after signing in
   let retried = false;  // one new sign-in per visit
   let visit = 0;        // changes at every login and logout, so that late answers are ignored
 
@@ -30,7 +29,7 @@ const account = (() => {
   /** { status, body }. Status 0: no internet, or this site has no online saving. */
   async function call(method, path, body, token) {
     const base = scan.agentUrl();
-    if (scan.inApp && !base) return { status: 0, body: {} };
+    if (inApp && !base) return { status: 0, body: {} };
     try {
       const res = await fetch(base + path, {
         method,
@@ -61,13 +60,13 @@ const account = (() => {
     note = '';
     running = false;
     retried = false;
-    after = null;
     me = rec.account && rec.account.books && rec.account.books[rec.account.book]
       ? JSON.parse(JSON.stringify(rec.account)) : null;
     if (!me) {
       const id = newId();
       me = { online: false, token: '', book: id, books: { [id]: { rev: 0, dirty: true, at: 0 } }, gone: [] };
     }
+    if (rec.bk) me.bk = rec.bk;
     last = same(rec.data);
     if (me.online) sync();
   }
@@ -172,8 +171,8 @@ const account = (() => {
         return ['signin', r.body.reason === 'pin' ? 'Your PIN was changed on another device. Please enter the new PIN.' : r.body.error];
       }
       me.token = r.body.token;
+      me.backup = r.body.backup;
       store();
-      goOn();
     }
     const api = (method, query, body) => call(method, '/api/books' + query, body, me.token);
     const signedOut = () => {
@@ -277,146 +276,172 @@ const account = (() => {
 
   // ---------- Login screen ----------
   /** Opens a login that exists online but not (or with an old PIN) on this device. Returns an error text or ''. */
-  function enter(mob, pinHash, pin, token, keep, code) {
+  function enter(mob, pinHash, pin, token, keep, backup) {
     const rec = readLocalAccount(mob);
-    const known = rec && rec.account && rec.account.online;
+    const known = rec && rec.account && rec.account.books;
     const id = newId();
+    // What was only on this device stays and goes online with the rest.
     const next = known ? { ...rec, pin: pinHash } : {
-      mobile: mob, pin: pinHash, data: createDefaultState(),
+      mobile: mob, pin: pinHash, data: rec ? rec.data : createDefaultState(),
       account: { online: true, book: id, books: { [id]: { rev: 0, dirty: true, at: 0 } }, gone: [] }
     };
-    next.account.token = token;
+    Object.assign(next.account, { online: true, token, backup });
     setLastMobile(mob);
     setSession(keep ? mob : '');
     openAccount(mob, next, '', pin);
     store();
-    if (code) showCode(code);
+    if (!backup) pins('Choose a backup PIN now. With it you can open your account again if you forget your PIN.');
   }
 
   async function login(mob, pin, keep) {
     const rec = readLocalAccount(mob);
-    if (rec && !(rec.account && rec.account.online)) return 'Incorrect PIN. Please try again.';
     const r = await sign({ do: 'login', mobile: mob, pin });
-    if (r.status === 200) { enter(mob, await hashPin(mob, pin), pin, r.body.token, keep); return ''; }
+    if (r.status === 200) { enter(mob, await hashPin(mob, pin), pin, r.body.token, keep, r.body.backup); return ''; }
+    if (r.status === 404 && rec) return 'Incorrect PIN. Please try again, or tap "Forgot PIN?".';
     if (r.status === 404) return 'This mobile number is not registered. Tap "Not an existing user? Register", or restore a backup or cash book PDF below.';
     if (r.status) return r.body.error;
     return rec ? 'Incorrect PIN. If you changed it on another device, connect to the internet and try again.'
       : r.body.error || 'This number is not on this device yet, and the online copy could not be reached. Check the internet connection and try again.';
   }
 
-  /** Returns { error } or { code, token } or {} when only this device could be used. */
-  async function register(mob, pin) {
-    const r = await sign({ do: 'register', mobile: mob, pin });
+  /** Returns { error } or { token, backup } or {} when only this device could be used. */
+  async function register(mob, pin, backup) {
+    const r = await sign({ do: 'register', mobile: mob, pin, backup });
     if (r.status === 200) return r.body;
     return r.status ? { error: r.body.error } : {};
   }
 
-  function showCode(code) {
-    show(`<h3 style="margin-top:0">Write down your recovery code</h3>
-      <p>If you forget your PIN, only this code can open your account again. Write it in your SHG register. Do not share it.</p>
-      <p style="font:700 20px monospace;text-align:center;letter-spacing:1px;user-select:all" id="rec_code">${esc(code)}</p>
-      <div class="row2"><button type="button" class="b" data-acct-close>I have written it down</button></div>`);
-  }
+  const pinField = (id, label, extra = '') => `<div class="fg"><label for="${id}">${label}</label>
+    <input id="${id}" class="pin-input" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required ${extra}></div>`;
+  // A login made earlier can still have a PIN of 6 digits.
+  const oldPinField = (id, label) => pinField(id, label).replace('maxlength="4" pattern="[0-9]{4}" autocomplete="new', 'maxlength="6" pattern="[0-9]{4}([0-9]{2})?" autocomplete="current');
+  const backupHash = (mob, code) => hashPin(mob, 'backup' + code);
 
   function forgot() {
     show(`<h3 style="margin-top:0">Forgot PIN</h3>
+      <p class="m">Your backup PIN lets you choose a new PIN. Your cash books come back from the online copy, also on a new phone.</p>
       <form id="acct_forgot">
         <div class="fg"><label for="fg_mob">Mobile number</label><input id="fg_mob" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" value="${esc(getLastMobile())}" required></div>
-        <div class="fg"><label for="fg_code">Recovery code</label><input id="fg_code" type="text" autocapitalize="characters" autocomplete="off" required></div>
-        <div class="fg"><label for="fg_pin">New 6-digit PIN</label><input id="fg_pin" class="pin-input" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password" required></div>
-        <div class="fg"><label for="fg_pin2">New PIN again</label><input id="fg_pin2" class="pin-input" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password" required></div>
+        ${pinField('fg_code', '4-digit backup PIN')}
+        ${pinField('fg_pin', 'New 4-digit PIN')}
+        ${pinField('fg_pin2', 'New PIN again')}
         <div id="acct_err" role="alert"></div>
         <div class="row2"><button type="submit" class="b">Set new PIN</button><button type="button" class="g" data-acct-close>Cancel</button></div>
       </form>
-      <small class="m">No recovery code? Restore your backup file or cash book PDF, or log in on a device that is still signed in.</small>`);
+      <p style="margin:0 0 6px"><button type="button" class="g" data-old-code>I only have the older 16-letter recovery code</button></p>
+      <small class="m">No backup PIN? On a device that is still signed in, open "My SHGs", then "PIN and backup PIN". Or restore your backup file or cash book PDF.</small>`);
+  }
+
+  /** Change the PIN, the backup PIN, or both. */
+  function pins(why = '') {
+    if (!me.online) { connect(); return; }
+    show(`<h3 style="margin-top:0">PIN and backup PIN</h3>
+      ${why ? `<p>${esc(why)}</p>` : ''}
+      <p class="m">For mobile number +91 ${esc(currentMobile)}, the same on every device. Leave a field empty to keep what you have.</p>
+      <form id="acct_pins">
+        ${oldPinField('ap_pin', 'Your present PIN')}
+        ${pinField('ap_new', 'New 4-digit PIN').replace(' required', '')}
+        ${pinField('ap_backup', me.backup ? 'New 4-digit backup PIN' : 'Backup PIN (4 digits, for "Forgot PIN")').replace(' required', me.backup ? '' : ' required')}
+        <div id="acct_err" role="alert"></div>
+        <div class="row2"><button type="submit" class="b">Save</button><button type="button" class="g" data-acct-close>${why ? 'Later' : 'Cancel'}</button></div>
+      </form>`);
   }
 
   /** Turn on online saving, or sign in again. */
-  function connect(why = '') {
+  function connect() {
     const again = me.online;
     show(`<h3 style="margin-top:0">${again ? 'Enter your PIN' : 'Save online'}</h3>
-      ${why ? `<p>${esc(why)}</p>` : ''}<p class="m">${again ? esc(note || 'Your PIN is needed to save online.')
+      <p class="m">${again ? esc(note || 'Your PIN is needed to save online.')
     : 'Your cash books stay on this device and a copy is kept online, so nothing is lost if the phone breaks. Only your login can open them in this app. The person who runs this site can see the stored copies.'}</p>
       <form id="acct_connect">
-        <div class="fg"><label for="ac_pin">${again ? '6-digit PIN' : 'Choose a 6-digit PIN (it becomes your PIN on this device too)'}</label>
-        <input id="ac_pin" class="pin-input" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="${again ? 'current' : 'new'}-password" required></div>
-        ${again ? '' : `<div class="fg"><label for="ac_pin2">PIN again</label>
-        <input id="ac_pin2" class="pin-input" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password" required></div>`}
+        ${again ? oldPinField('ac_pin', 'PIN') : pinField('ac_pin', '4-digit PIN for this mobile number (you can keep the one you have)')
+    + pinField('ac_pin2', 'PIN again') + pinField('ac_backup', '4-digit backup PIN, different from the PIN (for "Forgot PIN" or a new phone)')}
         <div id="acct_err" role="alert"></div>
         <div class="row2"><button type="submit" class="b">${again ? 'Continue' : 'Save online'}</button><button type="button" class="g" data-acct-close>Not now</button></div>
       </form>`);
   }
 
-  /** True when this login is known online. Otherwise asks for the PIN and calls `then` once it is. */
-  function signedIn(then) {
-    if (me.token) return true;
-    after = then;
-    if (me.online && typedPin) sync();
-    else connect('To read photos and Excel files, your login must be known online.');
-    return false;
-  }
-  function signOut() {
-    me.token = '';
-    store();
-    if (typedPin) sync(); else setState('signin');
-  }
-  function goOn() {
-    const f = after;
-    after = null;
-    if (f && me.token) f();
-  }
-
   const complain = t => { const e = $('#acct_err'); if (e) e.innerHTML = t ? `<div class="err-box">${esc(t)}</div>` : ''; };
   const NO_NET = 'The online copy could not be reached. Check the internet connection and try again.';
 
+  /** The number is only on this device: its backup PIN is checked here. Returns an error text or ''. */
+  async function resetHere(mob, rec, code, pin) {
+    const bk = rec.bk || (rec.account && rec.account.bk);
+    if (!bk) return 'This number is saved only on this device and has no backup PIN. Restore your backup file or cash book PDF with another login.';
+    if (await backupHash(mob, code) !== bk) return 'The backup PIN is not correct.';
+    if (pin === code) return 'The new PIN must be different from the backup PIN.';
+    const next = { ...rec, pin: await hashPin(mob, pin) };
+    writeLocalAccount(mob, next);
+    setLastMobile(mob);
+    setSession(mob);
+    close();
+    openAccount(mob, next, 'Your new PIN is set.', pin);
+    return '';
+  }
+
   document.addEventListener('submit', async e => {
     const f = e.target;
-    if (f.id !== 'acct_connect' && f.id !== 'acct_forgot') return;
+    if (!['acct_connect', 'acct_forgot', 'acct_pins'].includes(f.id)) return;
     e.preventDefault();
     const button = f.querySelector('[type=submit]');
     const val = id => ($(id) ? $(id).value.trim() : '');
+    const problem = r => (r.status ? r.body.error : r.body.error || NO_NET);
     button.disabled = true;
     complain('');
     try {
       if (f.id === 'acct_forgot') {
         const [mob, code, pin] = [val('#fg_mob'), val('#fg_code'), val('#fg_pin')];
-        if (pin !== val('#fg_pin2')) { complain('The two PINs are not the same.'); return; }
-        const rec = readLocalAccount(mob);
-        if (rec && !(rec.account && rec.account.online)) { complain('This number is saved only on this device, so there is no recovery code for it.'); return; }
+        if (pin !== val('#fg_pin2')) { complain('The two new PINs are not the same.'); return; }
         const r = await sign({ do: 'recover', mobile: mob, code, pin });
-        if (r.status !== 200) { complain(r.status ? r.body.error : r.body.error || NO_NET); return; }
+        if (r.status === 200) {
+          close();
+          enter(mob, await hashPin(mob, pin), pin, r.body.token, true, r.body.backup);
+          return;
+        }
+        const rec = readLocalAccount(mob);
+        const onlyHere = rec && !(rec.account && rec.account.online);
+        complain(onlyHere && (!r.status || r.status === 404) ? await resetHere(mob, rec, code, pin) : problem(r));
+        return;
+      }
+      const mine = visit;
+      if (f.id === 'acct_pins') {
+        const [pin, newPin, backup] = [val('#ap_pin'), val('#ap_new'), val('#ap_backup')];
+        if (!newPin && !backup) { complain('Enter a new PIN, a new backup PIN, or both.'); return; }
+        const r = await sign({ do: 'change', mobile: currentMobile, pin, ...(newPin ? { newPin } : {}), ...(backup ? { backup } : {}) });
+        if (visit !== mine) return;
+        if (r.status !== 200) { complain(problem(r)); return; }
+        typedPin = newPin || pin;
+        currentPin = await hashPin(currentMobile, typedPin);
+        me.backup = r.body.backup;
+        store();
         close();
-        enter(mob, await hashPin(mob, pin), pin, r.body.token, true, r.body.code);
+        view();
+        showBanner(`${[newPin && 'Your new PIN', backup && 'Your backup PIN'].filter(Boolean).join(' and ')} is saved for +91 ${currentMobile}. Please remember it.`, 'ok');
         return;
       }
       const pin = val('#ac_pin');
-      const mine = visit;
       let r;
       if (!me.online && !f.dataset.exists) {
         if (pin !== val('#ac_pin2')) { complain('The two PINs are not the same.'); return; }
-        r = await sign({ do: 'register', mobile: currentMobile, pin });
+        r = await sign({ do: 'register', mobile: currentMobile, pin, backup: val('#ac_backup') });
         if (visit !== mine) return;
         if (r.status === 409) {
           f.dataset.exists = '1';
-          $('#ac_pin2').closest('.fg').remove();
-          $('#ac_pin').value = '';
-          f.querySelector('label').textContent = 'PIN of your online account';
+          ['#ac_pin2', '#ac_backup'].forEach(id => $(id).closest('.fg').remove());
+          $('#ac_pin').closest('.fg').outerHTML = oldPinField('ac_pin', 'PIN of your online account');
           complain('This mobile number already has an online account. Enter its PIN to join this device to it.');
           return;
         }
       } else r = await sign({ do: 'login', mobile: currentMobile, pin });
       if (visit !== mine) return;
-      if (r.status !== 200) { complain(r.status ? r.body.error : r.body.error || NO_NET); return; }
+      if (r.status !== 200) { complain(problem(r)); return; }
       currentPin = await hashPin(currentMobile, pin);
       typedPin = pin;
-      me.online = true;
-      me.token = r.body.token;
+      Object.assign(me, { online: true, token: r.body.token, backup: r.body.backup });
       store();
       close();
-      if (r.body.code) showCode(r.body.code);
       view();
       sync();
-      goOn();
     } finally { button.disabled = false; }
   });
 
@@ -431,7 +456,7 @@ const account = (() => {
         ${id === me.book ? '<span class="m">Open now</span>' : `<button type="button" class="b" data-shg-open="${id}">Open</button>`}</li>`;
     }).join('');
     show(`<h3 style="margin-top:0">My SHGs</h3><ul style="list-style:none;padding:0;margin:0 0 10px">${rows}</ul>
-      <div class="row2"><button type="button" class="b b-blue" data-shg-add>Add another SHG</button><button type="button" class="g" data-acct-close>Close</button></div>`);
+      <div class="row2"><button type="button" class="b b-blue" data-shg-add>Add another SHG</button><button type="button" class="g" data-pins>PIN and backup PIN</button><button type="button" class="g" data-acct-close>Close</button></div>`);
   }
 
   async function versions() {
@@ -471,10 +496,15 @@ const account = (() => {
     const x = b.dataset;
     if ('acctClose' in x) close();
     else if ('forgotPin' in x) forgot();
+    else if ('oldCode' in x) {
+      $('#fg_code').closest('.fg').outerHTML = '<div class="fg"><label for="fg_code">Recovery code</label><input id="fg_code" type="text" autocapitalize="characters" autocomplete="off" required></div>';
+      b.remove();
+    }
     if (!currentMobile || !me) return;
     const busy = ('shgAdd' in x || x.shgOpen) && scan.isBusy();
     if (busy) { close(); showBanner('Please wait until your records have been read, then change the SHG.', 'err'); return; }
     if ('shgs' in x) list();
+    else if ('pins' in x) pins();
     else if ('online' in x) { if (!me.online || state === 'signin') connect(); else sync(); }
     else if ('versions' in x) versions();
     else if (x.version) restoreVersion(x.version);
@@ -507,9 +537,10 @@ const account = (() => {
   }
   const card = () => (me && !me.online ? `<div class="card card-amber"><h3>Your cash book is only on this device</h3>
       <p class="m" style="margin:0 0 8px">Save it online too, so it is not lost if the phone breaks, and open it on any device with your login.</p>
-      <button type="button" class="b" data-online>Save online</button></div>` : '');
+      <button type="button" class="b" data-online>Save online</button></div>`
+    : me && me.online && me.backup === false ? `<div class="card card-amber"><h3>Set your backup PIN</h3>
+      <p class="m" style="margin:0 0 8px">With this 4-digit PIN you can open your account again if you forget your PIN or change your phone.</p>
+      <button type="button" class="b" data-pins>Set backup PIN</button></div>` : '');
 
-  const headers = () => (me && me.token ? { authorization: `Bearer ${currentMobile}.${me.token}` } : {});
-
-  return { headers, signedIn, signOut, begin, end, saved, erase, login, register, enter, badge, card, sync, bookId: () => (me ? me.book : ''), isOnline: () => !!(me && me.online) };
+  return { begin, end, saved, erase, login, register, enter, backupHash, badge, card, sync, bookId: () => (me ? me.book : ''), isOnline: () => !!(me && me.online) };
 })();

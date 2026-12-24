@@ -1,6 +1,6 @@
-const CACHE = 'shg-cashbook-v8';
+const CACHE = 'shg-cashbook-v9';
 const CORE = [
-  './', './index.html', './scan-place.js', './excel.js', './scan.js', './account.js', './lib/fflate.min.js', './SHG_Cashbook_Form.xlsx', './pdf-book.js', './pdf-read.js', './pdf-import.js', './manifest.json',
+  './', './index.html', './scan-place.js', './excel.js', './table.js', './paper-form.js', './page-read.js', './lib/digits.json', './scan.js', './account.js', './lib/fflate.min.js', './SHG_Cashbook_Form.xlsx', './pdf-book.js', './pdf-read.js', './pdf-import.js', './manifest.json',
   './lib/jspdf.umd.min.js', './lib/html2canvas.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
 ];
@@ -33,7 +33,7 @@ self.addEventListener('fetch', e => {
   }
 
   if (url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/api/')) return; // answers from the photo agent must never be cached
+  if (url.pathname.startsWith('/api/')) return; // logins and online copies must never be cached
 
   // Pages: network first (so updates arrive), fall back to cache when offline
   if (req.mode === 'navigate') {

@@ -1,6 +1,6 @@
 /*
  * Reads Excel files (.xlsx) on the device. Files made from the app's own form are turned into entries
- * from their fixed places; other files are turned into text for the agent.
+ * from their fixed places; the tables of other files are read by table.js.
  * No page or network access here, so the same file runs in the browser and in tests.
  */
 (function (root, factory) {
@@ -10,7 +10,7 @@
   const MAX_XML = 40 * 1024 * 1024;
   const MAX_ROWS = 5000;
   const MAX_COLS = 60;
-  const MAX_TEXT = 150000;
+  const MAX_TEXT = 1000000;
   class ExcelError extends Error {}
 
   // ---------- The file ----------
@@ -117,19 +117,32 @@
     return sheets;
   }
 
-  // ---------- Any other Excel file, for the agent ----------
-  function asText(sheets) {
-    const out = [];
-    sheets.forEach(sh => {
-      out.push(`Sheet "${sh.name}"`);
-      sh.rows.forEach((row, r) => {
-        const cells = row.map((v, c) => (v === undefined ? '' : `${letters(c)}${r + 1}: ${typeof v === 'object' ? v.date : typeof v === 'string' ? JSON.stringify(v) : v}`)).filter(Boolean);
-        if (cells.length) out.push(cells.join(' | '));
-      });
-    });
-    const text = out.join('\n');
-    if (text.length > MAX_TEXT) throw new ExcelError('There is too much in this Excel file for one go. Please send only the sheets for one or two months.');
-    return text;
+  /** A CSV file as one sheet, in the same shape as open(). */
+  function openCsv(text, name) {
+    const rows = [[]];
+    let cell = '';
+    let col = 0;
+    let quoted = false;
+    const src = text.replace(/^\ufeff/, '').slice(0, MAX_TEXT);
+    const sep = (src.split('\n')[0].match(/;/g) || []).length > (src.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+    const end = () => {
+      const t = cell.trim();
+      const row = rows[rows.length - 1];
+      if (t) row[col] = /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : t;
+      col++;
+      cell = '';
+    };
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (quoted) {
+        if (c === '"' && src[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c;
+      } else if (c === '"') quoted = true;
+      else if (c === sep || c === '\t') end();
+      else if (c === '\n') { end(); rows.push([]); col = 0; } else if (c !== '\r') cell += c;
+    }
+    end();
+    if (!rows.some(r => r.length)) throw new ExcelError('There is nothing written in this file.');
+    return [{ name, rows: rows.map(r => Array.from(r)) }];
   }
 
   // ---------- The app's own form ----------
@@ -187,7 +200,7 @@
 
   /**
    * Turns up to three filled forms (or one form split over several files) into a reading, the same shape
-   * the agent returns. files: [{ name, sheets }]; ym: the month the cash book is open on.
+   * table.js returns. files: [{ name, sheets }]; ym: the month the cash book is open on.
    */
   function readForms(files, ym) {
     const forms = files.map(f => ({ name: f.name, form: formSheets(f.sheets) })).filter(f => f.form);
@@ -297,5 +310,5 @@
     return { reading, problems };
   }
 
-  return { open, asText, isForm, readForms, ExcelError };
+  return { open, openCsv, isForm, readForms, amount, words, digits, ExcelError };
 });

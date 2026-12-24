@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Excel from '../public/excel.js';
 import fflate from '../public/lib/fflate.min.js';
-import { findProblems } from '../agent/checks.mjs';
+import Table from '../public/table.js';
+import place from '../public/scan-place.js';
 import { april } from './fixtures.mjs';
 
 const open = name => ({ name, sheets: Excel.open(new Uint8Array(readFileSync(new URL(`./xlsx/${name}`, import.meta.url))), fflate.unzipSync) });
@@ -13,7 +14,7 @@ test('a filled form gives exactly the entries written in it', () => {
   assert.ok(Excel.isForm(f.sheets));
   const { reading, problems } = Excel.readForms([f], '2026-01');
   assert.deepEqual(problems, []);
-  assert.deepEqual(findProblems(reading), []);
+  assert.deepEqual(place.findProblems(reading), []);
   const want = april();
   const [got, m] = [reading.months[0], want.months[0]];
   assert.equal(reading.shg_name, 'Jonaki SHG');
@@ -49,10 +50,11 @@ test('forms for several months, and one form split over files', () => {
   assert.match(lost.problems[0], /month is not known/);
 });
 
-test('an ordinary workbook becomes text without its hidden sheets', () => {
+test('an ordinary workbook is read by its headings, without its hidden sheets', () => {
   const f = open('other.xlsx');
   assert.ok(!Excel.isForm(f.sheets));
-  assert.equal(Excel.asText(f.sheets), 'Sheet "April & May"\nA1: "Member" | B1: "Date" | C1: "Saved"\nA2: "Rekha \\"R\\" Das" | B2: 2026-04-05 | C2: 100.5');
+  const { reading } = Table.read([f], { ym: '2026-04', known: [] });
+  assert.deepEqual(reading.months[0].savings.map(x => [x.date, x.members]), [['2026-04-05', [{ member: 'Rekha "R" Das', amount: 100.5 }]]]);
 });
 
 test('files that cannot be read say why', () => {

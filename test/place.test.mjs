@@ -14,13 +14,13 @@ function book() {
   vm.runInContext(html.slice(from, to) + `
     ;globalThis.app = {
       get s() { return s; }, set s(v) { s = v; },
-      createDefaultState, normalizeState, analyzeMonth, createEmptyMonth, asTranslit
+      createDefaultState, normalizeState, analyzeMonth, createEmptyMonth, asTranslit, linkMonths, linkedTo
     };`, ctx);
   const app = ctx.app;
   app.s = app.createDefaultState('');
   return {
     app,
-    scan: r => place.place(app.s, r, { emptyMonth: app.createEmptyMonth, analyze: app.analyzeMonth, assameseName: app.asTranslit })
+    scan: r => place.place(app.s, r, { emptyMonth: app.createEmptyMonth, analyze: app.analyzeMonth, assameseName: app.asTranslit, linked: app.linkedTo, link: app.linkMonths })
   };
 }
 const statuses = out => out.rows.map(r => r.status);
@@ -121,4 +121,63 @@ test('missing dates and a sixth week are reported, not hidden', () => {
   assert.match(out.rows.find(r => /repaid/.test(r.what)).note, /No date/);
   assert.equal(out.checks[0].ok, false);
   assert.equal(app.analyzeMonth('2026-04').isTallied, false);
+});
+
+test('a correction in one month moves the opening balance of every month after it', () => {
+  const { app, scan } = book();
+  scan(april());
+  const later = (ym, amount) => scan(reading({ months: [month(ym, { savings: [{ date: `${ym}-03`, members: [], written_total: amount, unsure: '' }] })] }));
+  later('2026-05', 100);
+  later('2026-06', 100);
+  later('2026-08', 100); // July is missing, so August keeps its own opening balance
+  const m = app.s.months;
+  assert.deepEqual([m['2026-05'].oc, m['2026-06'].oc, m['2026-08'].oc], ['850.00', '950.00', '1050.00']);
+  m['2026-04'].oc = '2000.00';
+  m['2026-05'].ob = '1.00';
+  const changed = app.linkMonths();
+  assert.deepEqual([...changed].map(c => c.ym), ['2026-05', '2026-06']);
+  assert.deepEqual([m['2026-05'].oc, m['2026-05'].ob, m['2026-05'].ot, m['2026-06'].oc, m['2026-08'].oc], ['1850.00', '5150.00', '7000.00', '1950.00', '1050.00']);
+  assert.equal(app.linkMonths().length, 0);
+});
+
+test('a page that opens with another balance than the month before closed with is reported', () => {
+  const { app, scan } = book();
+  scan(april());
+  const out = scan(reading({ months: [month('2026-05', { figures: [fig('opening_cash', 900), fig('opening_bank', 5150)] , savings: [{ date: '2026-05-03', members: [], written_total: 10, unsure: '' }] })] }));
+  assert.equal(app.s.months['2026-05'].oc, '850.00');
+  assert.deepEqual(statuses(out).slice(0, 2), ['conflict', 'already']);
+  assert.match(out.rows[0].note, /closed at ₹850\.00.*04\/2026/);
+});
+
+test('an empty month before does not wipe an opening balance', () => {
+  const { app } = book();
+  app.s.months = { '2026-04': app.createEmptyMonth(), '2026-05': app.createEmptyMonth('500.00', '20.00', {}) };
+  app.linkMonths();
+  assert.equal(app.s.months['2026-05'].oc, '500.00');
+});
+
+test('a bank deposit may be lower or higher than the savings', () => {
+  for (const [amount, cash, notes] of [[60, 40, 0], [100, 0, 0], [250, -150, 1]]) {
+    const { app, scan } = book();
+    scan(one({
+      savings: [{ date: '2026-04-05', members: [], written_total: 100, unsure: '' }],
+      entries: [{ kind: 'cb', date: '2026-04-06', amount, mode: '', details: '', unsure: '' }]
+    }));
+    const d = app.analyzeMonth('2026-04');
+    assert.equal(d.isTallied, true, String(amount));
+    assert.deepEqual([d.cl.c, d.cl.b, Object.keys(d.depositNotes).length], [cash * 100, amount * 100, notes]);
+  }
+  const { app, scan } = book();
+  scan(one({ entries: [{ kind: 'sh', date: '2026-04-06', amount: 5, mode: 'cash', details: '', unsure: '' }] }));
+  assert.equal(app.analyzeMonth('2026-04').isTallied, false, 'an expense without cash is still a mistake');
+});
+
+test('sums that do not agree with the totals on the page are found', () => {
+  assert.deepEqual(place.findProblems(april()), []);
+  const r = april();
+  r.months[0].loans[0].amount = 300;
+  assert.match(place.findProblems(r).join(), /cash balance.*1350\.00.*closes at ₹850\.00/);
+  r.months[0].savings[0].members[0].amount = 700;
+  r.months[0].repayments[0].date = '2026-04-31';
+  assert.match(place.findProblems(r).join('\n'), /members add up to ₹750\.00 but the written total is ₹150\.00[^]*not a real date/);
 });

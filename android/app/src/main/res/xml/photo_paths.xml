@@ -1,3 +1,4 @@
 <paths>
     <cache-path name="photos" path="photos/" />
+    <cache-path name="shared" path="shared/" />
 </paths>

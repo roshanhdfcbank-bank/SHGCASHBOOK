@@ -1,54 +1,46 @@
-# SHG Cash Book with a photo-reading agent
+# SHG Cash Book
 
-Members photograph their paper records. The agent reads them, puts each amount in its place, and the cash book is ready to check, print or download.
+A cash book for self help groups that fills itself from Excel files, printed pages and a paper form filled by hand. It reads everything on the phone or computer itself: no AI service, no account elsewhere, no daily limit, and no photo or file leaves the device.
 
-## How a scan works
+## What it can read
 
-1. In the **Upload records** tab, choose up to 6 photos (cash book page, savings sheet, loan ledger, passbook).
-2. Claude reads them and sorts every amount: savings, repayments (principal and interest), new loans, deposits, expenses, opening balances, members.
-3. The agent checks the sums against the totals on the page. If they differ, Claude looks at the photos again, up to two more times.
-4. The entries go into the cash book. A report shows what went where, what needs checking, and what had no place. **Undo this upload** takes it all back.
+| Record | How | What to expect |
+|---|---|---|
+| **Excel or CSV**, up to 3 files | Any table with headings such as Date, Member, Savings, Principal, Interest, Loan, Particulars, Receipt, Payment, or the app's **Excel form** | Exact. Lines that fit no rule are listed, never guessed |
+| **Handwriting** | Only on the app's **paper form**: print it, one digit in each box, photograph it | Good, not perfect. Every number is shown beside its picture before it is added |
+| **Printed or typed tables** in English, such as a bank statement | Photo or PDF scan, up to 6 pages | Good on a clear photo. Every cell is shown for checking |
+| **An ordinary handwritten register** | Cannot be read | The app says so and offers the forms |
 
-A scan never replaces a different value that is already saved: it shows both and lets you choose. Scanning a page twice does not count it twice. The numbered tabs are still there for corrections.
+A reading never replaces a different value that is already saved: it shows both and lets you choose. Reading a page twice does not count it twice. **Undo this upload** takes everything back.
 
-## Excel files
+### The forms
 
-**Upload Excel** takes up to 3 `.xlsx` files at a time.
+- **Excel form** (`public/SHG_Cashbook_Form.xlsx`): one file for one month. To change it, edit `tools/make-form.py` and the places in `public/excel.js` together, then run the script. Old `.xls` files must first be saved as `.xlsx`.
+- **Paper form**: made by the app for the open month, with the members' names on it. Print it on A4. Black corner squares and small codes tell the app which form, month and member each box belongs to. After a change in the member list print a new one. The layout and its reader are both in `public/paper-form.js`; raise `VERSION` there when the layout changes.
 
-- **The app's own form** (`public/SHG_Cashbook_Form.xlsx`, button **Get the Excel form**): one file for one month, with three sheets (group and members, savings and loans, other money). Every box has a fixed place, so it is read on the device without Claude. Anything that does not fit is listed in the report, never guessed. The form can also be printed, filled by hand and photographed.
-- **Other Excel files** are sent to the photo agent as text, so they count as a reading.
+`public/lib/digits.json` holds the network that reads single handwritten digits. It was trained for this app on the MNIST data set (99.6 % of 10,000 unseen digits right). Indian handwriting, thin pens and bad light can do worse, which is why every number is shown for checking.
 
-To change the form, edit `tools/make-form.py` and the places in `public/excel.js` together, then run the script. Old `.xls` files must first be saved as `.xlsx`.
+## Month to month
+
+The closing cash and bank balance of a month are always the opening balance of the next one, also after a later correction. Only the first month, or a month after a gap, has an opening balance to type in. The bank deposit can be lower or higher than the savings of the month. If it is higher than the cash entered so far, the app points it out and cash in hand shows below zero until the missing receipt is entered.
 
 ## Logins and online copies
 
-Each person has one login: mobile number and 6-digit PIN. A login can hold up to 20 SHGs (**My SHGs**) and reaches only those. Everything is saved on the device first and then online, so the app also works without internet and catches up later.
+Each person has one login: mobile number and 4-digit PIN. A login can hold up to 20 SHGs (**My SHGs**) and reaches only those. Everything is saved on the device first and then online, so the app also works without internet and catches up later.
 
 - **New phone:** log in with the same number and PIN.
-- **Forgot PIN:** the recovery code shown at registration sets a new one. Without the code nobody can reset it.
-- **Wrong PIN:** after 5 wrong tries the login is locked for 15 minutes, then longer each time. Devices already signed in are not affected.
+- **Forgot PIN:** a second 4-digit PIN, the backup PIN chosen at registration, sets a new one. **My SHGs > PIN and backup PIN** changes both.
+- **Wrong PIN:** after 5 wrong tries the login is locked for 15 minutes, then longer each time. The backup PIN has its own lock, starting at 1 hour. Four digits are easy to guess without these locks, so keep them.
+- **Logins made earlier** keep their 6-digit PIN and their recovery code until the user changes them.
 - **Two devices changed the same SHG:** the app asks which copy to use and keeps the other under **Earlier online copies**, where the state before each day's first change is also kept (30 at most).
-- **Logins of earlier versions** (4-digit PIN) still work on their device. **Save online** gives them a 6-digit PIN and an online copy.
+- **Logins that exist only on one device** keep working there. **Save online** gives them a backup PIN and an online copy.
 - The mobile number is not checked by SMS. Whoever registers a number first has it.
 
 The copies are in the site's Netlify Blobs store `cash-books`. PINs, recovery codes and sign-ins are stored only as hashes. The cash books are not hidden from the owner of the Netlify account. To remove a login completely, delete the entries `user/<number>`, `book/<number>/` and `old/<number>/` there.
 
 ## Put it online (Netlify)
 
-Photo reading needs a server part, so dragging the folder to Netlify Drop or using GitHub Pages is not enough. There the cash book works, but not the photos.
-
-1. In Netlify choose **Add new project > Import an existing project** and pick this repository. The settings come from `netlify.toml`. To keep the link of a site you already have, connect the repository to that site instead.
-2. That is all on Netlify's credit-based plans: Netlify's AI Gateway supplies Claude and takes the cost from your Netlify credits ($1 = 180 credits). When the credits are used up, reading stops, and Netlify may pause the site.
-
-Anyone with a login can have records read. There is no access code; daily limits protect your money instead. Optional settings, under **Project configuration > Environment variables** (deploy again after a change):
-
-| Variable | Value |
-|---|---|
-| `SCAN_LOGIN_LIMIT` | Readings a day for each login. Default 10. |
-| `SCAN_SITE_LIMIT` | Readings a day for the whole site. Default 30. |
-| `ANTHROPIC_API_KEY` | Your own key from [platform.claude.com](https://platform.claude.com), if Anthropic should bill you instead of Netlify. |
-| `SCAN_MODEL` | Default `claude-opus-5-6`. |
-| `SCAN_EFFORT` | `low`, `medium` (default), `high`. Higher is more careful, slower and dearer. |
+Logins and online copies need the small server part, so dragging the folder to Netlify Drop or using GitHub Pages is not enough. In Netlify choose **Add new project > Import an existing project** and pick this repository. The settings come from `netlify.toml`; there is nothing else to set and no key to buy.
 
 If the web address changes, use **Download Backup** on the old one and restore it on the new one.
 
@@ -73,7 +65,9 @@ The website works in any current browser. On an iPhone or iPad, open it in Safar
 
 ## Android app
 
-`android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book works without internet. Reading photos needs internet and the Netlify site above, because the Claude key must never be inside an app: anyone could take it out. Build the app with the site's address (see below), otherwise it asks for it at the first upload.
+`android/` builds **SHG Cashbook Agent**, a separate app with the cash book screens packed inside. The cash book and all reading work without internet. Logins on several devices need the Netlify site above, so build the app with its address (see below).
+
+PDFs, CSV files and backups are shared with WhatsApp (or WhatsApp Business, or the phone's list of apps when neither is installed).
 
 The app and the website share the online copy: log in with the same number and PIN.
 
@@ -103,13 +97,12 @@ Releases are signed with `android/shg-signing-key.jks`, described by `android/ke
 
 ## Privacy
 
-Photos, member names and Excel files other than the form go to Claude. They wait in this site's Netlify storage until reading starts and are then deleted. The result is deleted once the phone has it; anything left over is removed at the next scan after 24 hours.
+Photos, Excel files and PDFs are read on the device and sent nowhere. The entries of each SHG are kept online for its login, as described above.
 
 ## Run it on a computer
 
 ```
 npm install
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 npm start        # http://localhost:8080
 npm test
 ```
@@ -118,16 +111,14 @@ npm test
 
 | Path | What it does |
 |---|---|
-| `agent/prompt.mjs` | Instructions: where each kind of record goes and how to read the pages |
-| `agent/schema.mjs` | The form Claude fills in |
-| `agent/checks.mjs` | Checks the sums |
-| `agent/read-photos.mjs` | Reads, checks, looks again |
-| `agent/jobs.mjs` | Background jobs |
 | `agent/accounts.mjs` | Logins and online copies |
-| `netlify/functions/`, `server.mjs` | The same agent on Netlify and on your computer |
+| `netlify/functions/`, `server.mjs` | The server part on Netlify and on your computer |
 | `public/scan-place.js` | Puts a reading into the cash book |
 | `public/scan.js` | The Upload records tab |
-| `public/excel.js`, `public/lib/fflate.min.js` | Reads Excel files (fflate 0.8.4) |
+| `public/excel.js`, `public/lib/fflate.min.js` | Opens Excel and CSV files (fflate 0.8.4), reads the Excel form |
+| `public/table.js` | Finds the records in any other table by its headings and words |
+| `public/paper-form.js` | The paper form: layout, and reading a photo of it |
+| `public/page-read.js` | Photos and scans: the paper form, or a printed table with Tesseract |
 | `public/account.js` | Login, My SHGs, online saving |
 | `public/index.html` | The cash book app |
 | `android/` | The Android app |

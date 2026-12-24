@@ -378,6 +378,9 @@
       margin: 8px 0;
       line-height: 1.5;
     }
+    .chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.chk label{display:block;border:1px solid var(--bd);border-radius:8px;padding:6px;font-size:12px}.chk img{display:block;max-width:100%;height:34px;object-fit:contain;object-position:left;margin:4px 0}.chk input:not([type=checkbox]){width:100%;font-size:17px;font-weight:700}
+    .chk-row{border-top:1px solid var(--bd);padding:8px 0;display:flex;flex-wrap:wrap;gap:6px}.chk-row img{flex-basis:100%;width:100%;max-height:60px;object-fit:contain;object-position:left}.chk-row input{flex:1 1 90px;min-width:70px;font-size:14px}
+    .note-box{background:#fff7e0;border:1px solid #e0b040;color:#6b4a00;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:12.5px;line-height:1.4}
     .ok-box {
       background: var(--ok-bg);
       border: 1.5px solid var(--ac);
@@ -638,10 +641,13 @@
 
   <script src="scan-place.js"></script>
   <script src="excel.js"></script>
+  <script src="table.js"></script>
+  <script src="paper-form.js"></script>
   <script src="scan.js"></script>
   <script src="account.js"></script>
   <script src="pdf-book.js"></script>
   <script src="pdf-read.js"></script>
+  <script src="page-read.js"></script>
   <script src="pdf-import.js"></script>
   <script>
     // =========================================================================
@@ -1186,15 +1192,56 @@
       return `<select data-p="${p}"><option value="c" ${v === 'c' ? 'selected' : ''}>Cash</option><option value="b" ${v === 'b' ? 'selected' : ''}>Bank</option></select>`;
     };
 
+    /** Nothing was ever entered in this month, not even an opening balance. */
+    const isBlankMonth = M => !A(M.oc) && !A(M.ob)
+      && !Object.values(M.memOpen || {}).some(A)
+      && !(M.sv || []).some(w => A(w.a))
+      && !Object.values(M.rp || {}).some(x => A(x.p) || A(x.i))
+      && !Object.values(M.fl || {}).some(x => A(x.a))
+      && !Object.values(M.L || {}).some(list => list.some(e => A(e.a)));
+
+    /** The latest month before `ym` that has something in it, or ''. */
+    const earlierYm = ym => Object.keys(s.months).filter(k => k < ym && !isBlankMonth(s.months[k])).sort().pop() || '';
+
+    /** The month right before `ym` when it is in the cash book, else ''. Its closing balance is the opening balance of `ym`. */
+    function linkedTo(ym) {
+      const { y, m } = parseYm(ym);
+      const before = m ? ymStr(y, m - 1) : ymStr(y - 1, 11);
+      return earlierYm(ym) === before ? before : '';
+    }
+
+    /** Takes every opening balance from the closing balance of the month before. Returns the ones that were different. */
+    function linkMonths() {
+      const changed = [];
+      let prev = null;
+      Object.keys(s.months).sort().forEach(ym => {
+        const M = s.months[ym];
+        if (linkedTo(ym) && (A(M.oc) !== prev.cl.c || A(M.ob) !== prev.cl.b)) {
+          changed.push({ ym, had: M.oc !== '' || M.ob !== '', c: A(M.oc), b: A(M.ob) });
+          M.oc = fmt(prev.cl.c);
+          M.ob = fmt(prev.cl.b);
+          M.ot = fmt(prev.cl.c + prev.cl.b);
+        }
+        if (!isBlankMonth(M)) prev = analyzeMonth(ym, prev);
+      });
+      return changed;
+    }
+
+    /** A month that is not in the cash book yet: it opens with what the last month closed with. */
+    function carriedMonth(ym) {
+      const before = earlierYm(ym);
+      if (!before) return createEmptyMonth();
+      const prevRes = analyzeMonth(before);
+      const memOpen = {};
+      s.mem.forEach(m => { memOpen[m.id] = fmt(prevRes.memberOut[m.id] || 0); });
+      return createEmptyMonth(fmt(prevRes.cl.c), fmt(prevRes.cl.b), memOpen);
+    }
+
     function switchWorkingMonth(newYm) {
       if (!newYm || newYm === s.activeYm) return;
       if (!s.months[newYm]) {
-        const prevKeys = Object.keys(s.months).filter(k => k < newYm).sort();
-        if (prevKeys.length > 0) {
-          const prevRes = analyzeMonth(prevKeys[prevKeys.length - 1]);
-          const memOpen = {};
-          s.mem.forEach(m => { memOpen[m.id] = fmt(prevRes.memberOut[m.id] || 0); });
-          s.months[newYm] = createEmptyMonth(fmt(prevRes.cl.c), fmt(prevRes.cl.b), memOpen);
+        if (earlierYm(newYm)) {
+          s.months[newYm] = carriedMonth(newYm);
         } else {
           const memOpen = {};
           s.mem.forEach(m => { memOpen[m.id] = m.o || ''; });
@@ -1212,7 +1259,7 @@
     // 5. CORE LEDGER ENGINE, VALIDATIONS & TALLY RECONCILIATION
     // =========================================================================
     function analyzeMonth(ym, prevMonthResult = null) {
-      const M = s.months[ym] || createEmptyMonth();
+      const M = s.months[ym] || carriedMonth(ym);
       const f = mnYm(ym);
       const maxD = mxYm(ym);
 
@@ -1222,6 +1269,7 @@
       const rpErrors = {};
       const flErrors = {};
       const wdErrors = {};
+      const depositNotes = {}; // bank deposits above the cash in hand: allowed, only pointed out
       const expErrors = {};
       const dateErrors = {};
       let obMismatchMsg = '';
@@ -1238,10 +1286,8 @@
       // Check carryover continuity against previous month if available
       let expectedPrev = prevMonthResult;
       if (!expectedPrev) {
-        const earlierKeys = Object.keys(s.months).filter(k => k < ym).sort();
-        if (earlierKeys.length > 0) {
-          expectedPrev = analyzeMonth(earlierKeys[earlierKeys.length - 1]);
-        }
+        const before = earlierYm(ym);
+        if (before) expectedPrev = analyzeMonth(before);
       }
       if (expectedPrev && (openC !== expectedPrev.cl.c || openB !== expectedPrev.cl.b)) {
         obMismatchMsg = `Opening balance (${formatYmLabel(ym)}: Cash ${fmtR(openC)}, Bank ${fmtR(openB)}) does not match previous month (${formatYmLabel(expectedPrev.ym)}) Closing balance (Cash ${fmtR(expectedPrev.cl.c)}, Bank ${fmtR(expectedPrev.cl.b)}).`;
@@ -1398,8 +1444,14 @@
           runCash += entry.c;
           runBank += entry.b;
         } else {
+          // The group may deposit any amount in the bank, also more than the savings or the cash entered so far
+          if (entry.srcKey.startsWith('L:cb:')) {
+            if (runCash - entry.c < 0) {
+              const extra = entry.c - Math.max(0, runCash);
+              depositNotes[entry.srcKey] = `The deposit of ${fmtR(entry.c)} on ${fd(entry.dt)} is ${fmtR(extra)} more than the cash in hand entered up to that day. This is allowed. If the extra money came from somewhere, for example a repayment, enter that too. Until then cash in hand can show below zero.`;
+            }
           // Check Cash in hand sufficiency on entry.dt
-          if (entry.c > 0 && (runCash - entry.c) < 0) {
+          } else if (entry.c > 0 && (runCash - entry.c) < 0) {
             const avail = Math.max(0, runCash);
             const deficit = entry.c - avail;
             entry.isMismatch = true;
@@ -1503,7 +1555,8 @@
         && (openB + curRec.b === tr.b)
         && (tr.c + tr.b - (tp.c + tp.b) === cl.c + cl.b);
 
-      const isTallied = mismatchReasons.length === 0 && cl.c >= 0 && cl.b >= 0 && ilTally.tallied && horizontalOk;
+      // Without a mismatch, cash can only be below zero because of a bank deposit, which is allowed
+      const isTallied = mismatchReasons.length === 0 && cl.b >= 0 && ilTally.tallied && horizontalOk;
 
       return {
         ym,
@@ -1521,6 +1574,7 @@
         rpErrors,
         flErrors,
         wdErrors,
+        depositNotes,
         expErrors,
         dateErrors,
         obMismatchMsg,
@@ -1556,8 +1610,8 @@
 
     function openShareModal() {
       const dlg = $('#share_dlg');
-      let url = scan.inApp ? scan.agentUrl() : window.SHG_SHARE_URL || window.location.href;
-      document.querySelectorAll('#share_dlg .pwa-box').forEach(b => { b.style.display = scan.inApp ? 'none' : ''; });
+      let url = inApp ? scan.agentUrl() : window.SHG_SHARE_URL || window.location.href;
+      document.querySelectorAll('#share_dlg .pwa-box').forEach(b => { b.style.display = inApp ? 'none' : ''; });
       if (/^(file|blob|about|data):/i.test(url)) url = '';
       const inp = $('#share_url_inp');
       const copyMsg = $('#share_copy_msg');
@@ -1618,6 +1672,7 @@
       view();
       if (msg) showBanner(msg, 'ok');
       pdfImport.resume();
+      if (waitingBackup) { const f = waitingBackup; waitingBackup = null; restoreBackupFromFile(f); }
     }
 
     function renderAuth() {
@@ -1648,7 +1703,7 @@
                 </div>
                 <div class="fg" style="margin-bottom:12px">
                   <label for="login_pin">PIN</label>
-                  <input id="login_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}([0-9]{2})?" maxlength="6" placeholder="••••••" autocomplete="current-password" required ${lastMob ? 'autofocus' : ''}>
+                  <input id="login_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}([0-9]{2})?" maxlength="6" placeholder="••••" autocomplete="current-password" required ${lastMob ? 'autofocus' : ''}>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer">
                   <input id="login_keep" type="checkbox" checked style="width:auto;min-width:0"> Keep me signed in on this device
@@ -1693,7 +1748,7 @@
               return;
             }
             if (!/^\d{4}(\d{2})?$/.test(pin)) {
-              authError = 'Please enter your PIN: 6 digits, or the 4 digits of your earlier login.';
+              authError = 'Please enter your 4-digit PIN (6 digits if your login was made with 6).';
               renderAuth();
               return;
             }
@@ -1726,7 +1781,7 @@
               <div class="auth-badge" aria-hidden="true">SHG</div>
               <h2 style="text-align:center;margin-bottom:2px">Fresh Registration</h2>
               <p class="m" style="text-align:center;margin-top:0;margin-bottom:14px;font-size:13px">
-                Register once with your mobile number and a 6-digit PIN. The same login works on every device and can hold several SHGs.
+                Register once with your mobile number and a 4-digit PIN. The same login works on every device and can hold several SHGs.
               </p>
               ${authInfo ? `<div class="ok-box">${esc(authInfo)}</div>` : ''}
               ${authError ? `<div class="err-box">${esc(authError)}</div>` : ''}
@@ -1741,13 +1796,18 @@
                 </div>
                 <div class="r" style="margin:0 0 12px">
                   <div class="fg">
-                    <label for="reg_pin">Create 6-digit PIN</label>
-                    <input id="reg_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" autocomplete="new-password" required>
+                    <label for="reg_pin">Create 4-digit PIN</label>
+                    <input id="reg_pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password" required>
                   </div>
                   <div class="fg">
-                    <label for="reg_pin2">Confirm 6-digit PIN</label>
-                    <input id="reg_pin2" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" autocomplete="new-password" required>
+                    <label for="reg_pin2">Confirm 4-digit PIN</label>
+                    <input id="reg_pin2" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password" required>
                   </div>
+                </div>
+                <div class="fg" style="margin-bottom:12px">
+                  <label for="reg_backup">4-digit backup PIN (different from your PIN)</label>
+                  <input id="reg_backup" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="off" required>
+                  <small class="m">You need it only if you forget your PIN. Write it in a safe place.</small>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer">
                   <input id="reg_keep" type="checkbox" checked style="width:auto;min-width:0"> Keep me signed in on this device
@@ -1780,13 +1840,14 @@
               renderAuth();
               return;
             }
-            if (!/^\d{6}$/.test(pin)) {
-              authError = 'Please create a PIN of 6 digits.';
+            const backup = ($('#reg_backup')?.value || '').trim();
+            if (!/^\d{4}$/.test(pin) || !/^\d{4}$/.test(backup)) {
+              authError = 'Please create a PIN and a backup PIN of 4 digits each.';
               renderAuth();
               return;
             }
-            if (pin !== pin2) {
-              authError = 'The two PINs are not the same.';
+            if (pin !== pin2 || pin === backup) {
+              authError = pin === backup ? 'The backup PIN must be different from the PIN.' : 'The two PINs are not the same.';
               renderAuth();
               return;
             }
@@ -1802,7 +1863,7 @@
             const go = regForm.querySelector('[type=submit]');
             go.disabled = true;
             go.textContent = 'Registering…';
-            const online = await account.register(mob, pin);
+            const online = await account.register(mob, pin, backup);
             if (online.error) {
               authError = online.error;
               renderAuth();
@@ -1810,7 +1871,7 @@
             }
             const hp = await hashPin(mob, pin);
             if (online.token) {
-              account.enter(mob, hp, pin, online.token, keep, online.code);
+              account.enter(mob, hp, pin, online.token, keep, online.backup);
               if (shgName) { s.shg = shgName; saveAccountData(true); view(); }
               showBanner(`Registration successful for +91 ${mob}! Welcome to your SHG Cash Book.`, 'ok');
               return;
@@ -1818,6 +1879,7 @@
             const rec = {
               mobile: mob,
               pin: hp,
+              bk: await account.backupHash(mob, backup),
               data: createDefaultState(shgName),
               updatedAt: new Date().toISOString()
             };
@@ -1847,6 +1909,13 @@
       $('#shg').value = s.shg;
       $('#user_badge').textContent = `+91 ${currentMobile}`;
 
+      const followed = linkMonths();
+      if (followed.length) dirty = true;
+      const told = followed.filter(x => x.had);
+      // Shown after whatever else the caller has to say
+      if (told.length) {
+        setTimeout(() => showBanner(told.map(x => `The opening balance of ${formatYmLabel(x.ym)} now follows the closing balance of the month before (it was cash ${fmtR(x.c)}, bank ${fmtR(x.b)}).`).join(' '), 'ok'), 0);
+      }
       const res = analyzeMonth(s.activeYm);
       const tabHasErr = {
         1: res.mismatchKeys.has('ob') || [0, 1, 2, 3, 4].some(k => res.mismatchKeys.has(`sv:${k}`)),
@@ -1898,6 +1967,7 @@
       // TAB 2: Month & Year, Opening Balance (Cash, Bank, Total) & 5-Week Group Contributions
       if (tab === 1) {
         const obErr = res.mismatchKeys.has('ob');
+        const from = linkedTo(s.activeYm);
         const svDateErrs = [0, 1, 2, 3, 4].map(k => res.dateErrors[`sv:${k}`]).filter(Boolean);
         h = `<div class="card card-amber ${obErr ? 'err-card' : ''}" id="ob_card">
           <div class="sec-title">
@@ -1911,10 +1981,11 @@
           <h3 style="margin-top:10px">Opening balance ${obErr ? '<span class="mm-badge">MISMATCH</span>' : ''}</h3>
           <div id="ob_err_box">${obErr ? `<div class="err-box">${esc(res.obMismatchMsg)} <button type="button" class="b" style="margin-left:8px;padding:4px 10px;min-height:28px;font-size:12px" data-sync-ob>Sync Opening from Previous Month</button></div>` : ''}</div>
           <div class="r">
-            <div class="fg"><label>Cash (₹)</label>${I('M.oc', 'number', `placeholder="Cash ₹" ${obErr ? 'class="inv"' : ''}`)}</div>
-            <div class="fg"><label>Bank (₹)</label>${I('M.ob', 'number', `placeholder="Bank ₹" ${obErr ? 'class="inv"' : ''}`)}</div>
+            <div class="fg"><label>Cash (₹)</label>${I('M.oc', 'number', `placeholder="Cash ₹" ${from ? 'readonly' : ''} ${obErr ? 'class="inv"' : ''}`)}</div>
+            <div class="fg"><label>Bank (₹)</label>${I('M.ob', 'number', `placeholder="Bank ₹" ${from ? 'readonly' : ''} ${obErr ? 'class="inv"' : ''}`)}</div>
             <div class="fg"><label>Total (₹)</label><input id="ob_tot" type="text" readonly style="font-weight:700"></div>
           </div>
+          ${from ? `<small class="m">Taken automatically from the closing balance of ${formatYmLabel(from)}. It changes by itself when you correct ${formatYmLabel(from)}.</small>` : ''}
         </div>
         <div class="card card-emerald">
           <div class="sec-title">
@@ -2033,6 +2104,7 @@
 
           h += `<div class="card ${cardAccent}"><b>${t(k)}</b>${ct ? ' <small>(contra entry is made automatically)</small>' : (isBankInterest ? ' <small>(posts to Bank &amp; Total on Deposit side)</small>' : '')}`
             + `<div id="err_cat_${k}" class="${catErrs.length ? 'err-box' : ''}">${catErrs.map(e => esc(e)).join('<br>')}</div>`
+            + (k === 'cb' ? '<div id="cb_sum"></div>' : '')
             + (L.length ? wrap(
               headers,
               L.map((e, i) => {
@@ -2113,19 +2185,19 @@
           </div>
           <div class="row2">
             <button type="button" class="b" data-gen ${periodErr ? 'disabled' : ''}>Generate Cash Book</button>
-            <button type="button" class="b b-blue" data-pdf ${periodErr ? 'disabled' : ''}>Download PDF</button>
-            <button type="button" class="b" data-csv ${periodErr ? 'disabled' : ''}>Download CSV</button>
+            <button type="button" class="b b-blue" data-pdf ${periodErr ? 'disabled' : ''}>${shares ? 'Share PDF on WhatsApp' : 'Download PDF'}</button>
+            <button type="button" class="b" data-csv ${periodErr ? 'disabled' : ''}>${shares ? 'Share CSV on WhatsApp' : 'Download CSV'}</button>
             <button type="button" class="g" data-cf>Carry forward to next month</button>
           </div>
           <div class="pwa-box" style="margin-top:12px">
             <strong style="display:block;margin-bottom:6px">Backup &amp; Restore</strong>
             <div class="row2" style="margin:0 0 6px">
-              <button type="button" class="b b-blue" data-backup>Download Backup</button>
+              <button type="button" class="b b-blue" data-backup>${inApp ? 'Share backup on WhatsApp' : 'Download Backup'}</button>
               <button type="button" class="g" data-versions>Earlier online copies</button>
               <button type="button" class="g" data-restore>Restore from Backup or PDF</button>
               <input type="file" id="restore_file" accept=".json,.pdf,application/json,application/pdf" multiple style="display:none">
             </div>
-            <small class="m">A backup file holds all months, members and entries, and a scrambled copy of your PIN, so do not share it with others. Restoring a backup file replaces the current data. Cash book PDFs, also from earlier versions, only add or replace the months they contain. You can choose several PDFs at once.</small>
+            <small class="m">A backup file holds all months, members and entries, so share it only with people who may see them. Your PIN is not in it. Restoring a backup file replaces the current data. Cash book PDFs, also from earlier versions, only add or replace the months they contain. You can choose several PDFs at once.</small>
           </div>
           <p class="m" id="msg"></p>
         </div>
@@ -2181,8 +2253,8 @@
       const tBtn = $('#bal_tot_btn'), tLbl = $('#bal_tot_lbl'), tVal = $('#bal_tot_val');
 
       if (cBtn && cLbl && cVal) {
-        cBtn.classList.toggle('bal-neg', cashPaise < 0);
-        cLbl.textContent = cashPaise < 0 ? '⚠️ Cash in Hand' : 'Cash in Hand';
+        cBtn.classList.toggle('bal-neg', cashPaise < 0 && !res.isTallied);
+        cLbl.textContent = cashPaise < 0 && !res.isTallied ? '⚠️ Cash in Hand' : 'Cash in Hand';
         cVal.textContent = fmtR(cashPaise);
       }
       if (bBtn && bLbl && bVal) {
@@ -2191,8 +2263,8 @@
         bVal.textContent = fmtR(bankPaise);
       }
       if (tBtn && tLbl && tVal) {
-        tBtn.classList.toggle('bal-neg', totPaise < 0);
-        tLbl.textContent = totPaise < 0 ? '⚠️ Total Balance' : 'Total Balance';
+        tBtn.classList.toggle('bal-neg', totPaise < 0 && !res.isTallied);
+        tLbl.textContent = totPaise < 0 && !res.isTallied ? '⚠️ Total Balance' : 'Total Balance';
         tVal.textContent = fmtR(totPaise);
       }
 
@@ -2283,6 +2355,15 @@
           if (aInp) aInp.classList.toggle('inv', hasFlErr);
           if (dSel) dSel.classList.toggle('inv', hasDtErr);
         });
+      }
+
+      const cbSum = $('#cb_sum');
+      if (cbSum) {
+        const saved = (M.sv || []).reduce((a, x) => a + A(x?.a), 0);
+        const put = (M.L.cb || []).reduce((a, x) => a + A(x?.a), 0);
+        const gap = put - saved;
+        cbSum.innerHTML = `<p class="m" style="margin:4px 0">Member savings this month ${fmtR(saved)}, deposited in the bank ${fmtR(put)}${put && gap ? ` (${fmtR(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than the savings)` : ''}. You can deposit less or more than the savings.</p>`
+          + Object.values(res.depositNotes).map(n => `<div class="note-box">${esc(n)}</div>`).join('');
       }
 
       if (tab === 4 || tab === 5) {
@@ -2448,7 +2529,7 @@
             b2: 1,
             k: 1,
             red: 1,
-            isMismatch: d.cl.c < 0 || d.cl.b < 0
+            isMismatch: !d.isTallied && (d.cl.c < 0 || d.cl.b < 0)
           };
         }
 
@@ -2526,9 +2607,9 @@
       }
 
       monthAnalyses.forEach(d => {
-        const clErrC = d.cl.c < 0;
+        const clErrC = d.cl.c < 0 && !d.isTallied;
         const clErrB = d.cl.b < 0;
-        const clErrT = (d.cl.c + d.cl.b) < 0;
+        const clErrT = (d.cl.c + d.cl.b) < 0 && !d.isTallied;
         tallyHtml += `<div style="margin-top:8px;overflow-x:auto">
           <div style="font-size:12px;font-weight:700;margin-bottom:4px">${formatYmLabel(d.ym)} — Reconciliation</div>
           <table class="tally-tbl">
@@ -2569,6 +2650,7 @@
               <td class="n">${fmt(d.cl.c + d.cl.b)}</td>
             </tr>
           </table>
+          ${Object.values(d.depositNotes).map(n => `<div class="note-box">${esc(n)}</div>`).join('')}
           <div style="font-size:11.5px;margin-top:5px;color:${d.ilTally.tallied ? 'var(--mut)' : '#c62828'};font-weight:${d.ilTally.tallied ? '500' : '700'}">
             Internal Lending Tally: Opening ${fmtR(d.ilTally.open)} + Fresh Loans ${fmtR(d.ilTally.fresh)} − Principal Repaid ${fmtR(d.ilTally.repaid)} = End-of-Month Closing ${fmtR(d.ilTally.close)} ${d.ilTally.tallied ? '✓' : '✕ MISMATCH'}
           </div>
@@ -2592,9 +2674,13 @@
     // 11. LAZY PDF EXPORT, CSV EXPORT, CARRY FORWARD & ACCOUNT ACTIONS
     // =========================================================================
     const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    async function saveFileBlob(name, blob) {
-      // Inside the Android app (WebView) files are handed to the native save dialog
-      if (window.AndroidBridge && typeof window.AndroidBridge.saveFile === 'function') {
+    const isAndroid = /Android/.test(navigator.userAgent);
+    const inApp = !!window.AndroidBridge;
+    // On Android, PDF, CSV and backup files are shared (WhatsApp) instead of downloaded
+    const shares = inApp || (isAndroid && !!navigator.canShare);
+    /** keep: save the file on the phone also in the Android app, for forms that are filled in there. */
+    async function saveFileBlob(name, blob, keep) {
+      if (inApp) {
         try {
           const b64 = await new Promise((res, rej) => {
             const r = new FileReader();
@@ -2603,38 +2689,20 @@
             r.readAsDataURL(blob);
           });
           return await new Promise(res => {
-            window.androidSaved = res; // called by the app once the file is written or the dialog is closed
-            window.AndroidBridge.saveFile(name, blob.type || 'application/octet-stream', b64);
+            window.androidSaved = res; // called by the app once the file is on its way or the dialog is closed
+            window.AndroidBridge[keep ? 'saveFile' : 'shareFile'](name, blob.type || 'application/octet-stream', b64);
           });
         } catch (e) {}
       }
       // iPhone and iPad: an app opened from the Home Screen cannot download, so files go through the Share menu.
       // Sharing must start with a tap, and making a PDF takes too long for the first tap to count.
-      const file = isIos && typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
+      const file = (isIos || (isAndroid && !keep)) && typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
       if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
         return new Promise(res => {
-          askConfirm('Your file is ready', `${name}: tap the button, then choose "Save to Files" or an app such as WhatsApp.`, 'Save or share', false,
+          askConfirm('Your file is ready', isIos ? `${name}: tap the button, then choose "Save to Files" or an app such as WhatsApp.` : `${name}: tap the button, then choose WhatsApp.`, isIos ? 'Save or share' : 'Share', false,
             () => navigator.share({ files: [file] }).then(() => res(true), () => res(false)));
         });
       }
-      // Published pages must save through the platform downloads capability; plain anchors are a fallback for standalone use.
-      try {
-        if (window.claude && typeof window.claude.use === 'function') {
-          const dl = await window.claude.use('downloads');
-          if (dl) {
-            try {
-              await dl.save({ filename: name, data: blob });
-              return true;
-            } catch (err) {
-              if (err && err.code === 'declined') return false;
-              if (err && err.code === 'host_unavailable') {
-                showBanner('This device cannot save files from here. Please open the link in a browser (Chrome) to download.', 'err');
-                return false;
-              }
-            }
-          }
-        }
-      } catch (e) {}
       try {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -2702,7 +2770,7 @@
       w.remove();
       if (msgEl) msgEl.textContent = 'PDF ready.';
       const ok = await saveFileBlob(reportFilename('pdf', yms), docPdf.output('blob'));
-      if (ok && msgEl) msgEl.textContent = 'PDF downloaded.';
+      if (ok && msgEl) msgEl.textContent = shares ? 'PDF ready to share.' : 'PDF downloaded.';
     }
 
     function exportCsv() {
@@ -2768,7 +2836,9 @@
             mem.o = outStr;
           });
 
-          s.months[nextYm] = createEmptyMonth(fmt(d.cl.c), fmt(d.cl.b), nextMemOpen);
+          // Entries already made in the next month stay
+          const there = s.months[nextYm];
+          s.months[nextYm] = { ...(there || {}), ...createEmptyMonth(fmt(d.cl.c), fmt(d.cl.b), nextMemOpen), ...(there ? { sv: there.sv, rp: there.rp, fl: there.fl, L: there.L } : {}) };
           s.activeYm = nextYm;
           repCfg.singleYm = nextYm;
           repCfg.toY = nextY;
@@ -2847,6 +2917,7 @@
       const p = e.target.dataset.p;
       if (!p || !currentMobile) return;
       setVal(p, e.target.value);
+      linkMonths();
       post();
     });
 
@@ -2855,6 +2926,7 @@
       if (!currentMobile) return;
       if (x.p && e.target.tagName === 'SELECT') {
         setVal(x.p, e.target.value);
+        linkMonths();
         post();
       }
       if ('as' in x) {
@@ -2906,9 +2978,9 @@
         view();
         scrollTo(0, 0);
       } else if ('syncOb' in x) {
-        const earlierKeys = Object.keys(s.months).filter(k => k < s.activeYm).sort();
-        if (earlierKeys.length > 0) {
-          const prevRes = analyzeMonth(earlierKeys[earlierKeys.length - 1]);
+        const before = earlierYm(s.activeYm);
+        if (before) {
+          const prevRes = analyzeMonth(before);
           const M = activeMonth();
           M.oc = fmt(prevRes.cl.c);
           M.ob = fmt(prevRes.cl.b);
@@ -2986,13 +3058,12 @@
         app: 'SHG Cash Book',
         version: 1,
         exportedAt: new Date().toISOString(),
-        account: { mobile: currentMobile, pin: currentPin },
         data: s
       };
       const stamp = new Date().toISOString().slice(0, 10);
       const fname = `${(s.shg || 'SHG').replace(/[^\w]+/g, '_')}_CashBook_Backup_${stamp}.json`;
       const ok = await saveFileBlob(fname, new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' }));
-      if (ok) showBanner('Backup file saved. Keep it safe (e.g. WhatsApp it to yourself or save to Drive).', 'ok');
+      if (ok) showBanner(shares ? 'Send the backup to yourself or to someone you trust. It holds all entries, but not your PIN.' : 'Backup file saved. Keep it safe (e.g. WhatsApp it to yourself or save to Drive).', 'ok');
     }
 
     /** The PDFs among the chosen files. Phones often give files no type, so the content decides. */
@@ -3042,6 +3113,7 @@
       }
     });
 
+    let waitingBackup = null; // a backup chosen before login
     function restoreAccountFromFile(file) {
       if (!file) return;
       const reader = new FileReader();
@@ -3058,7 +3130,10 @@
           return;
         }
         if (!acc || !/^\d{10}$/.test(String(acc.mobile || '')) || !acc.pin) {
-          authError = 'This backup was made by an older version and has no login details. Please Register with your mobile number, log in, then use "Restore from Backup or PDF" in the Cash Book tab.';
+          waitingBackup = file;
+          authError = '';
+          authInfo = 'Login or register now, and your backup will be opened right after.';
+          if (!getLastMobile()) authMode = 'register';
           renderAuth();
           return;
         }
@@ -3102,7 +3177,7 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden) autoSaveNow(); });
     window.addEventListener('pagehide', autoSaveNow);
 
-    if (!scan.inApp && 'serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    if (!inApp && 'serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
     }
 
