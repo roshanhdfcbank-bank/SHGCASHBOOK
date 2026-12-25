@@ -136,6 +136,8 @@ function explain(e) {
     return Object.assign(new ScanError('too large'), { tooLarge: true });
   }
   console.error('Reading request failed:', e.status, e.message);
+  if (e.status === 400 && /API.key/i.test(e.message)) return new ScanError('The Google key of this site is not accepted. Please tell the person who runs this site.');
+  if (e.status === 429 && /credit|billing|spend/i.test(e.message)) return new ScanError('The Google credit of this site is used up. Please tell the person who runs this site.');
   if (e.status === 429) return new ScanError('Too many photos are being read right now. Please try again in a few minutes.');
   if ([401, 402, 403].includes(e.status)) return new ScanError('Handwriting reading is switched off or its monthly credits are used up. Please tell the person who runs this site.');
   return new ScanError('Handwriting could not be read just now. Please try again in a few minutes.');

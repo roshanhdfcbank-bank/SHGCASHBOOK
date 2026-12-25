@@ -69,6 +69,7 @@ test('an unusable answer is asked for again, credits that ran out are explained'
   assert.deepEqual((await readPhotos(input, { client: fakeClient(broken, april()) })).problems, []);
   await assert.rejects(readPhotos(input, { client: fakeClient(broken, broken) }), ScanError);
   await assert.rejects(readPhotos(input, { client: fakeClient(Object.assign(new Error('x'), { status: 402 })) }), /credits/);
+  await assert.rejects(readPhotos(input, { client: fakeClient(Object.assign(new Error('API key not valid'), { status: 400 })) }), /Google key/);
 });
 
 test('large phone photos are made small enough, and smaller again when they are refused', async () => {
