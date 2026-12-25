@@ -248,18 +248,18 @@ export function createAccounts({ store, now = Date.now }) {
 
   /**
    * Reading costs the site's owner money and anyone can register, so readings are limited for each
-   * login and for the whole site. Counts one and returns '', or says why not.
+   * login and for the whole site. Counts n photos and returns '', or says why not.
    */
-  async function countReading(m) {
-    const perLogin = Number(process.env.SCAN_LOGIN_LIMIT) || 30;
-    const perSite = Number(process.env.SCAN_SITE_LIMIT) || 60;
+  async function countReading(m, n = 1) {
+    const perLogin = Number(process.env.SCAN_LOGIN_LIMIT) || 200;
+    const perSite = Number(process.env.SCAN_SITE_LIMIT) || 1000;
     const key = `readings/${new Date(now()).toISOString().slice(0, 10)}`;
     for (let i = 0; i < 8; i++) {
       const hit = await store.get(key);
       const c = hit ? hit.value : { all: 0, by: {} };
-      if ((c.by[m] || 0) >= perLogin) return `You can have handwriting read ${perLogin} times a day. Please go on tomorrow, or use Excel or the paper form, which have no limit.`;
-      if (c.all >= perSite) return 'The daily limit of this site for reading handwriting is reached. Please go on tomorrow, or use Excel or the paper form, which have no limit.';
-      const next = { all: c.all + 1, by: { ...c.by, [m]: (c.by[m] || 0) + 1 } };
+      if ((c.by[m] || 0) + n > perLogin) return `You can have ${perLogin} photos of handwriting read a day. Please go on tomorrow, or use Excel or the paper form, which have no limit.`;
+      if (c.all + n > perSite) return 'The daily limit of this site for reading handwriting is reached. Please go on tomorrow, or use Excel or the paper form, which have no limit.';
+      const next = { all: c.all + n, by: { ...c.by, [m]: (c.by[m] || 0) + n } };
       if (await store.put(key, next, hit ? { etag: hit.etag } : { isNew: true })) {
         if (!hit) await Promise.all((await store.list('readings/')).filter(k => k < key).map(k => store.delete(k)));
         return '';

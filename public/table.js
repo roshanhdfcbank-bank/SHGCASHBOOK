@@ -52,7 +52,8 @@
   // ---------- Headings ----------
   const HEADS = [
     ['date', /\bdate\b|তাৰিখ|তারিখ|दिनांक|तारीख/i],
-    ['sn', /^(sl|s|sr|serial|no|id|#|ক্ৰমিক|ক্র|क्र)[\s.]*(no|number|নং)?\.?$/i],
+    ['type', /ধৰণ|ধরন|প্ৰকাৰ|प्रकार/],
+    ['sn', /^(sl|s|sr|serial|no|id|#|ক্ৰমিক|ক্ৰ|ক্র|क्र)[\s.]*(no|number|নং)?\.?$/i],
     ['sn', /folio|voucher|receipt no|খতিয়ান|cheque|phone|mobile/i],
     ['mode', /\bmode\b|cash\s*(\/|or)\s*bank|paid (by|from|through)|\bthrough\b/i],
     ['old', /(opening|old|previous|prev|start|b\/f).*(loan|lending|outstanding|balance|due)|(loan|lending|outstanding).*(opening|start|b\/f)/i],
@@ -68,7 +69,7 @@
     ['bank', /\bbank\b|বেংক|ব্যাংক|बैंक/i],
     ['text', /particular|detail|descri|narration|\bitem\b|purpose|বিৱৰণ|বিবরণ|विवरण/i],
     ['type', /^(type|category|head|kind)\b/i],
-    ['more', /remark|note/i],
+    ['more', /remark|note|মন্তব্য/i],
     ['in', /receipt|received|deposit|credit|\bcr\b|income|jama|জমা|जमा/i],
     ['out', /payment|paid|withdraw|debit|\bdr\b|expen|spent|kharach|খৰছ|খরচ|खर्च/i],
     ['amount', /amount|\brs\b|₹|rupee|টকা|টাকা|रुपय|राशि/i]
@@ -88,6 +89,20 @@
 
   /** The headings of a row, split where a second table starts beside the first; null when it is no heading row. */
   function heading(row, above) {
+    if (row.some(v => typeof v === 'number')) {
+      // A summary box with amounts can stand beside the headings: they are then read up to the empty column.
+      const runs = [];
+      row.forEach((v, c) => {
+        if (!words(v)) return;
+        const last = runs[runs.length - 1];
+        if (last && last[last.length - 1] === c - 1) last.push(c); else runs.push([c]);
+      });
+      if (runs.length > 1) {
+        const part = runs.filter(x => x.length > 2 && x.every(c => typeof row[c] === 'string'))
+          .map(x => { const only = []; x.forEach(c => { only[c] = row[c]; }); return heading(only, above); }).filter(Boolean);
+        if (part.length) return part.flat();
+      }
+    }
     const cols = [];
     row.forEach((v, c) => { const r = role(v); if (r) cols.push({ c, r, t: words(v), v }); });
     const has = (list, ...r) => list.some(x => r.includes(x.r));
@@ -106,7 +121,8 @@
       const own = g.map(x => x.t).join(' ');
       const over = (above || []).slice(g[0].c, g[g.length - 1].c + 1).map(words).join(' ');
       const plain = !has(g, 'in', 'out');
-      const side = !plain ? '' : IN.test(over) && !OUT.test(over) ? 'in' : OUT.test(over) && !IN.test(over) ? 'out'
+      const type = (g.find(x => x.r === 'type') || { t: '' }).t; // "Kind of deposit", "Kind of expense"
+      const side = !plain ? '' : IN.test(type) !== OUT.test(type) ? (IN.test(type) ? 'in' : 'out') : IN.test(over) && !OUT.test(over) ? 'in' : OUT.test(over) && !IN.test(over) ? 'out'
         : /deposits|receipts/i.test(own) ? 'in' : /payments|expenses/i.test(own) ? 'out' : real.length === 2 ? ['in', 'out'][i] : '';
       return { cols: g, side };
     });
@@ -129,7 +145,7 @@
       return side === 'in' || has(/receiv|প্ৰাপ্তি/i) ? 'vl' : side === 'out' || has(/repa|paid|পৰিশোধ/i) ? 'vr' : '';
     }
     if (has(/bank.*(charge|fee)|\bsms\b|(service|maintenance|annual|debit card|atm).*(charge|fee)|\bcharges\b|বেংক মাচুল/i)) return 'bc';
-    if (has(/withdr|উত্তোলন|(cash|money|taken) .*from (the )?bank/i)) return side === 'in' && passbook ? '' : 'wd';
+    if (has(/withdr|উত্তোলন|উলিওৱা|(cash|money|taken) .*from (the )?bank/i)) return side === 'in' && passbook ? '' : 'wd';
     if (passbook && side === 'in' && has(/cash|deposit|\bself\b|\bcdm\b/i)) return 'cb';
     if (passbook && side === 'out' && has(/\bcash\b|\bself\b/i)) return 'wd';
     if (has(/(deposit|put|paid|sent|kept).*(in|to|into|at) (the )?bank|bank deposit|deposit(ed)? cash|cash deposit|বেংকত জমা/i)) return 'cb';
@@ -140,6 +156,7 @@
     if (!loan && has(/principal|interest/i) && side === 'in') return 'repay';
     if (loan && side !== 'in') return 'loan';
     if (has(/saving|contribution|thrift|সঞ্চয়|সঞ্চয়|বচত|बचत/i) && side !== 'out') return 'savings';
+    if (side === 'out' && has(/^(other|অন্যান্য)/i)) return 'other';
     if (side === 'out') return RUNNING.test(t) ? 'sh' : 'other';
     return !side && has(/\btea\b|station|travel|\bfare\b|honorar|expense/i) ? 'sh' : '';
   }
@@ -164,16 +181,19 @@
     const problems = [];
     const people = known.filter(k => k.name || k.name_as).map(k => ({ ...k, keys: [k.name, k.name_as].map(nameKey).filter(Boolean) }));
     let found = false;
+    let toldDebt = false;
 
     /** The name to use for a person, and a remark when the spelling was not exactly a known one. */
+    let inSheet = new Set(); // every text of the sheet being read, as name keys
     function person(raw) {
       const text = raw.replace(/^\s*\d+\s*[.)]\s*/, '').trim().replace(/^([^,]+),\s*([^,]+)$/, '$2 $1');
       const key = nameKey(text);
-      if (!key || !/\p{L}{2}/u.test(text)) return null;
+      if (!key || !/\p{L}\p{M}*\p{L}/u.test(text)) return null;
       let hit = people.find(p => p.keys.includes(key));
       let note = '';
       if (!hit) {
-        const near = people.filter(p => p.keys.some(k => Math.min(k.length, key.length) > 4 && distance(k, key) <= (Math.max(k.length, key.length) > 9 ? 2 : 1)));
+        // Anita and Banita are two people: a slip rarely changes the first letter, and both can be in the list.
+        const near = people.filter(p => !p.keys.some(k => inSheet.has(k)) && p.keys.some(k => k[0] === key[0] && Math.min(k.length, key.length) > 4 && distance(k, key) <= (Math.max(k.length, key.length) > 9 ? 2 : 1)));
         if (near.length === 1) {
           hit = near[0];
           note = `The record says "${text}". It was taken as ${hit.name || hit.name_as}.`;
@@ -208,6 +228,7 @@
       const where = file.sheets.length > 1 ? `${file.name}, ${sheet.name}` : file.name;
       const rows = Array.from(sheet.rows, r => (r ? Array.from(r) : []));
       const note0 = file.unsure || '';
+      inSheet = new Set(rows.flat().filter(v => typeof v === 'string').map(v => nameKey(v.replace(/^\s*\d+\s*[.)]\s*/, ''))));
       const tables = [];
       let title = [sheet.name];
       rows.forEach((row, r) => {
@@ -222,14 +243,56 @@
         } else title.push(...row.map(words).filter(Boolean));
       });
       const top = rows.slice(0, tables.length ? tables[0].at : 8);
-      const name = top.flat().map(words).find(t => /\bSHG\b|self help group|আত্মসহায়ক/i.test(t) && t.length < 100);
+      const label = /^(গোটৰ নাম|গোষ্ঠীর নাম|দলের নাম|समूह का नाम|name of (the )?(shg|group)|(shg|group) name)\s*:?$/i;
+      const named = top.map(row => { const c = row.findIndex(v => label.test(words(v))); return c < 0 ? '' : row.slice(c + 1).map(words).find(Boolean) || ''; }).find(Boolean);
+      const name = named || top.flat().map(words).find(t => /\bSHG\b|self help group|আত্মসহায়ক/i.test(t) && t.length < 100);
       if (!reading.shg_name && name) {
         const cut = name.replace(/^(name of (the )?(shg|group)|shg name|group)\s*[:-]\s*/i, '').split(/\s+[-–|(]\s*|,|\s+cash ?book/i)[0].trim();
-        if (cut && !/^(shg|self help group)$/i.test(cut)) reading.shg_name = cut;
+        if (cut && !/^(shg|self help group|আত্মসহায়ক (গোট|গোটৰ .*)|আত্মসহায়ক (গোট|গোটৰ .*))$/i.test(cut)) reading.shg_name = cut;
       }
 
       // Balances written beside their names, outside the tables
       const sheetYm = monthIn(top.flat().map(words).join(' ')) || monthIn(sheet.name) || monthIn(file.name);
+      // The dates of the entries decide the month, also when the heading of a copied sheet was not changed.
+      const monthOfDates = list => {
+        const n = {};
+        list.forEach(d => { n[d.slice(0, 7)] = (n[d.slice(0, 7)] || 0) + 1; });
+        const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+        return best && n[best] > 2 && n[best] > list.length / 2 ? best : '';
+      };
+      const datesIn = tb => tb.groups.flatMap(g => {
+        const c = (g.cols.find(x => x.r === 'date') || { c: -1 }).c;
+        return c < 0 ? [] : tb.rows.map(x => dateOf(x.row[c], sheetYm || openYm)).filter(Boolean);
+      });
+      const usual = monthOfDates(tables.flatMap(datesIn));
+      if (usual && sheetYm && usual !== sheetYm) {
+        const show = ym => ym.split('-').reverse().join('/');
+        problems.push(`${where}: the heading says ${show(sheetYm)}, but most entries are dated ${show(usual)}. The dates were used.`);
+      }
+      const homeYm = usual || sheetYm || openYm;
+
+      // "Cash 1,250 + Bank 3,255 = 4,505": the balance at the start, then the one at the end of the month
+      const both = [];
+      rows.forEach((row, r) => row.forEach(v => {
+        const m = typeof v === 'string' && /(?:cash|নগদ|नकद)\D{0,6}([\d,]+(?:\.\d+)?)\s*\+\s*(?:bank|বেংক|ব্যাংক|बैंक)\D{0,6}([\d,]+(?:\.\d+)?)/i.exec(digits(v));
+        if (m) both.push({ r, cash: Number(m[1].replace(/,/g, '')), bank: Number(m[2].replace(/,/g, '')), t: v });
+      }));
+      const startsAt = rows.flatMap(row => row.map((v, c) => (typeof v === 'string' && /opening|প্ৰাৰম্ভিক|প্রারম্ভিক/i.test(v) ? row.slice(c + 1).find(x => typeof x === 'number') : undefined))).find(x => x !== undefined);
+      const isStart = x => paise(x.cash) + paise(x.bank) === paise(startsAt);
+      const start = startsAt !== undefined ? both.find(isStart) : both.find(x => /opening|প্ৰাৰম্ভিক|প্রারম্ভিক/i.test(x.t));
+      const end = both.find(x => x !== start && start && x.r === start.r) || both.find(x => /closing|সমাপ্তি/i.test(x.t));
+      [['opening', start], ['closing', end]].forEach(([k, x]) => {
+        if (x) ['cash', 'bank'].forEach(w => month(homeYm).figures.push({ figure: `${k}_${w}`, amount: x[w], unsure: note0 }));
+      });
+      if (startsAt && !start && /cash|নগদ/i.test(rows.flat().filter(v => /opening|প্ৰাৰম্ভিক/i.test(words(v))).join(' '))) {
+        lost(`Opening balance ₹${startsAt} (${where})`, 'It is not divided into cash and bank. Please enter both in the Savings tab.');
+      }
+      const owed = /^(মুঠ ঋণ|total loans?|loans? outstanding)[^:]*:\s*\D{0,3}[\d,]+/i;
+      const debt = rows.flat().find(v => typeof v === 'string' && owed.test(digits(v)));
+      if (debt && !toldDebt) {
+        toldDebt = true;
+        lost(debt, 'Only the total is written, not what each member owes. Please enter each member\'s opening loan in the Members tab.');
+      }
       const inTables = new Set(tables.flatMap(t => t.rows.map(x => x.r)));
       rows.forEach((row, r) => row.forEach((v, c) => {
         const t = typeof v === 'string' ? v : '';
@@ -239,7 +302,7 @@
         const zero = Number(digits(words(row[c + 1])) || NaN) === 0;
         if (!zero && !(a && a.amount)) return;
         const figure = `${(m[1] || m[4]).toLowerCase()}_${(m[2] || m[3]).toLowerCase()}`;
-        const M = month(sheetYm || openYm);
+        const M = month(homeYm);
         if (!M.figures.some(f => f.figure === figure)) M.figures.push({ figure, amount: zero ? 0 : a.amount, unsure: note0 });
         found = true;
       }));
@@ -253,7 +316,8 @@
         const count = {};
         dated.forEach(d => { count[d.slice(0, 7)] = (count[d.slice(0, 7)] || 0) + 1; });
         const often = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
-        const written = monthIn(tb.title) || sheetYm;
+        const own = tb === tables[0] ? '' : monthIn(tb.title);
+        const written = own ? (monthOfDates(datesIn(tb)) || own) : usual || sheetYm;
         const ym = written || often || openYm;
         if (!written && !often) problems.push(`${where}: no month is written, so its entries were put in the month that is open now.`);
         const ctx = tb.title;
@@ -373,6 +437,25 @@
           return;
         }
 
+        // ---- One meeting in each row, with the savings of the whole group ----
+        const total = at.savings >= 0 ? at.savings : topic === 'savings' ? at.amount : -1;
+        if (at.date >= 0 && total >= 0 && at.name < 0 && at.text < 0 && at.type < 0) {
+          found = true;
+          tb.rows.forEach(({ row }) => {
+            const left = row.slice(cols[0].c, total);
+            const isTotal = left.some(x => TOTAL.test(words(x)));
+            const amount = money(row, total, `${left.map(words).filter(Boolean).join(' ')}, savings`);
+            if (!amount) return;
+            if (isTotal) {
+              if (!month(ym).figures.some(f => f.figure === 'savings_total')) month(ym).figures.push({ figure: 'savings_total', amount, unsure: '' });
+              return;
+            }
+            const { date, note } = dateCell(row, '');
+            save(date, '', amount, [note0, note].filter(Boolean).join(' '));
+          });
+          return;
+        }
+
         // ---- Lines of a cash book, an expense list or a passbook ----
         const textCol = at.text >= 0 ? at.text : at.type >= 0 ? at.type : at.name;
         if (textCol < 0) return;
@@ -406,9 +489,11 @@
           const amount = raw.in || raw.out || raw.amount || raw.cash || raw.bank || amounts[0];
           const said = words(row[at.mode]).toLowerCase();
           const mode = /bank|cheque|upi|online|neft|বেংক/.test(said) ? 'bank' : /cash|hand|নগদ/.test(said) ? 'cash'
+            : /\((cash|নগদ)\)$/i.test(text) ? 'cash' : /\((bank|বেংক)\)$/i.test(text) ? 'bank'
             : raw.bank && !raw.cash ? 'bank' : raw.cash && !raw.bank ? 'cash' : passbook ? 'bank' : '';
           const kind = classify(text, side, passbook);
           const unsure = [note0, note].filter(Boolean).join(' ');
+          const details = (at.type >= 0 && at.text >= 0 && words(row[at.text])) || text;
           const line = `${date ? date.split('-').reverse().join('/') + ' ' : ''}${text} ₹${amount}`;
           if (kind === 'skip') return;
           if (kind === 'opening' || kind === 'closing') {
@@ -436,10 +521,10 @@
             const both = !onlyInterest && !/principal|মূলধন/i.test(text);
             M(date).repayments.push({ date, member: p.member, principal: onlyInterest ? 0 : amount, interest: onlyInterest ? amount : 0, unsure: `${u} ${both ? 'The record does not split principal and interest.' : ''}`.trim() });
           } else if (kind === 'cb' || kind === 'wd') {
-            contra.push({ kind, date, amount, side, text, unsure });
+            contra.push({ kind, date, amount, side, text: details, unsure });
           } else if (kind) {
             M(date).entries.push({
-              kind: kind === 'other' ? 'ox' : kind, date, amount, mode, details: text.slice(0, 100),
+              kind: kind === 'other' ? 'ox' : kind, date, amount, mode, details: details.slice(0, 100),
               unsure: `${unsure} ${kind === 'other' ? 'It was put under "Other expense". Change it if it belongs elsewhere.' : ''}`.trim()
             });
           } else lost(line, 'The app could not tell what this is. Please enter it in the right tab.');
@@ -448,15 +533,13 @@
       }));
 
       // A transfer between cash and bank stands on both sides of a cash book: it counts once.
-      tables.forEach(tb => {
-        const left = (tb.contra || []).filter(x => x.side !== 'in');
-        const right = (tb.contra || []).filter(x => x.side === 'in');
-        right.forEach(x => {
-          const twin = left.find(y => !y.used && y.kind === x.kind && y.date === x.date && paise(y.amount) === paise(x.amount));
-          if (twin) twin.used = true; else left.push({ ...x, used: true });
-        });
-        left.forEach(x => month(x.date ? x.date.slice(0, 7) : sheetYm || openYm).entries.push({ kind: x.kind, date: x.date, amount: x.amount, mode: '', details: /^(cash )?(deposited|withdrawn)/i.test(x.text) ? '' : x.text.slice(0, 100), unsure: x.unsure }));
+      const moves = tables.flatMap(tb => tb.contra || []);
+      const left = moves.filter(x => x.side !== 'in');
+      moves.filter(x => x.side === 'in').forEach(x => {
+        const twin = left.find(y => !y.used && y.kind === x.kind && y.date === x.date && paise(y.amount) === paise(x.amount));
+        if (twin) twin.used = true; else left.push({ ...x, used: true });
       });
+      left.forEach(x => month(x.date ? x.date.slice(0, 7) : homeYm).entries.push({ kind: x.kind, date: x.date, amount: x.amount, mode: '', details: /^(cash )?(deposited|withdrawn)/i.test(x.text) ? '' : x.text.slice(0, 100), unsure: x.unsure }));
       if (!tables.length && rows.some(r => r.length)) problems.push(`${where}: no table with headings was found. The first row of a table must say what each column is, for example Date, Member, Savings.`);
     }));
 

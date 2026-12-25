@@ -25,7 +25,7 @@ const Request = z.object({
  *
  * store: { get(key), set(key, value), delete(key), list() } holding JSON values
  * launch(id): starts run(id) without waiting for it
- * accounts: { whose(req), countReading(mobile) }: only people with a login can have records read
+ * accounts: { whose(req), countReading(mobile, photos) }: only people with a login can have records read
  */
 export function createJobs({ store, launch, accounts, read = readPhotos }) {
   async function removeOld() {
@@ -43,7 +43,7 @@ export function createJobs({ store, launch, accounts, read = readPhotos }) {
     if (req.method === 'POST') {
       const parsed = Request.safeParse(await req.json().catch(() => null));
       if (!parsed.success) return reply(400, { error: `Please send up to ${MAX_PHOTOS} photos.` });
-      const full = await accounts.countReading(me.m);
+      const full = await accounts.countReading(me.m, parsed.data.images.length);
       if (full) return reply(429, { error: full, reason: 'limit' });
       await removeOld().catch(e => console.error('Cleaning old jobs failed:', e));
       const jobId = `${Date.now()}-${randomUUID()}`;

@@ -131,3 +131,14 @@ test('logout ends the login on that device only', async () => {
   assert.equal((await books('GET', '', one)).status, 401);
   assert.equal((await books('GET', '', two)).status, 200);
 });
+
+test('photos of handwriting are counted one by one, up to the limits of the day', async () => {
+  const a = createAccounts({ store: memoryStore() });
+  for (let i = 0; i < 5; i++) {
+    for (let n = 0; n < 33; n++) assert.equal(await a.countReading(`900000000${i}`, 6), '');
+    assert.match(await a.countReading(`900000000${i}`, 6), /200 photos/);
+  }
+  assert.equal(await a.countReading('9000000009', 6), '');
+  assert.equal(await a.countReading('9000000009', 4), '');
+  assert.match(await a.countReading('9000000008', 1), /limit of this site/);
+});

@@ -147,7 +147,8 @@
 
   // ---------- The app's own form ----------
   const digits = s => s.replace(/[০-৯]/g, d => d.charCodeAt(0) - 0x9E6).replace(/[०-९]/g, d => d.charCodeAt(0) - 0x966);
-  const words = v => (v === undefined ? '' : typeof v === 'object' ? v.date : String(v)).trim();
+  // One spelling for letters such as "য়", which files store in two ways
+  const words = v => (v === undefined ? '' : typeof v === 'object' ? v.date : String(v)).normalize('NFC').trim();
 
   /** { amount } in rupees, null for an empty cell, or { bad } for something that is not an amount. */
   function amount(v) {

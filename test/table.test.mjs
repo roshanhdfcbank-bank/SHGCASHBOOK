@@ -60,3 +60,46 @@ test('words found on a picture become rows and columns', () => {
   assert.ok(rows[1][2].conf < 60 && rows[2][2].conf < 60, 'both are shown for checking');
   assert.equal(Table.fromWords(words.slice(4)), null, 'no headings, no guess');
 });
+
+/** One sheet of the Assamese monthly cash book: savings beside a summary, two loan tables side by side, then deposits and expenses. */
+const monthSheet = (ym, title) => {
+  const d = n => ({ date: `${ym}-${String(n).padStart(2, '0')}` });
+  return [['আত্মসহায়ক গোটৰ মাহিলী নগদ বহী'], ['নমুনা (ছেপ্টেম্বৰ–ডিচেম্বৰ ২০২৬)'], ['গোটৰ নাম:', , 'জোনাকী গোট', , , , 'মাহ / বছৰ:', , title],
+    ['খণ্ড ১: সাপ্তাহিক সঞ্চয়', , , , , , 'মাহিলী নগদ আৰু বেংক সাৰাংশ'],
+    ['ক্ৰ.', 'সপ্তাহ / সভা', 'সভাৰ তাৰিখ', 'সঞ্চয়ৰ পৰিমাণ (টকা)', 'মন্তব্য', , 'প্ৰাৰম্ভিক জমা (নগদ + বেংক)', , , 700],
+    [1, '১ম সপ্তাহ', d(1), 250, 'সপ্তাহ ১', , '(+) মুঠ সাপ্তাহিক সঞ্চয়', , , 550], [2, '২য় সপ্তাহ', d(8), 300, , , '(−) মুঠ খৰছ', , , 1100],
+    [3, '৩য় সপ্তাহ'], ['মুঠ সাপ্তাহিক সঞ্চয়', , , 550],
+    ['ক. ঋণ পৰিশোধ', , , , , , 'খ. নতুন ঋণ লোৱা'],
+    ['ক্ৰ.', 'সদস্যাৰ নাম', 'তাৰিখ', 'মূলধন পৰিশোধ (টকা)', 'সুত পৰিশোধ (টকা)', , 'ক্ৰ.', 'সদস্যাৰ নাম (স্বয়ংক্ৰিয়)', 'ঋণ লোৱাৰ তাৰিখ', 'ঋণৰ পৰিমাণ (টকা)'],
+    [1, 'অনিতা', d(8), 500, 20, , 1, 'অনিতা'], [2, 'বনিতা', d(16), 0, 30, , 2, 'বনিতা'], [3, 'ৰেখা', , , , , 3, 'ৰেখা', d(22), 400],
+    ['মুঠ ঋণ পৰিশোধ', , , 500, 50, , 'মুঠ নতুন ঋণ', , , 400],
+    ['খণ্ড ৩: জমা আৰু সংগ্ৰহ'], ['ক্ৰ.', 'তাৰিখ', 'জমা / সংগ্ৰহৰ ধৰণ', , 'পৰিমাণ (টকা)', 'বিৱৰণ'],
+    [1, d(16), 'ঋণৰ কিস্তি (EMI) সংগ্ৰহ', , 900, 'কিস্তি (নগদ)'], [2, d(22), 'নগদ বেংকত জমা (কণ্ট্ৰা)', , 100, 'কণ্ট্ৰা (বেংক +)'], [3, d(28), 'বেংকৰ সুত প্ৰাপ্তি', , 21, 'সুত'],
+    ['মুঠ জমা আৰু সংগ্ৰহ', , , , 1021], ['খণ্ড ৪: খৰছ'], ['ক্ৰ.', 'তাৰিখ', 'খৰছৰ ধৰণ', , 'পৰিমাণ (টকা)', 'বিৱৰণ'],
+    [1, d(10), 'গ্ৰাম্য সংগঠন (VO) অৱদান', , 60, 'VO (নগদ)'], [2, d(22), 'বেংক ঋণৰ কিস্তি (EMI) জমা', , 900, 'ঋণৰ কিস্তি পৰিশোধ (নগদ)'], [3, d(22), 'নগদ বেংকত জমা (কণ্ট্ৰা)', , 100, 'কণ্ট্ৰা (নগদ −)'],
+    [4, d(23), 'বেংক ভ্ৰমণ / গোটৰ খৰছ', , 40, 'যাতায়াত'], ['মুঠ খৰছ', , , , 1100], ['নগদ ₹500  +  বেংক ₹200  =  ₹700', , , 'নগদ ₹430  +  বেংক ₹321  =  ₹751', , , , 'মুঠ ঋণ (৩০/০৯/২৬): ₹7,500']];
+};
+const book = sheets => Table.read([{ name: 'a.xlsx', sheets: sheets.map(([name, rows]) => ({ name, rows })) }], { ym: '2026-12', known: [] });
+
+test('a monthly sheet in Assamese: weekly savings beside a summary, every other part in its place', () => {
+  const { reading, problems } = book([['Sep 26', monthSheet('2026-09', 'ছেপ্টেম্বৰ ২০২৬')], ['Oct 26', monthSheet('2026-10', 'অক্টোবৰ ২০২৬')]]);
+  assert.deepEqual(problems, []);
+  assert.equal(reading.shg_name, 'জোনাকী গোট');
+  assert.deepEqual(reading.months.map(m => m.ym), ['2026-09', '2026-10']);
+  assert.deepEqual(reading.members.map(m => m.name_as), ['অনিতা', 'বনিতা', 'ৰেখা']);
+  for (const m of reading.months) {
+    assert.deepEqual(m.savings.map(s => [s.date.slice(8), s.written_total]), [['01', 250], ['08', 300]]);
+    assert.deepEqual(m.repayments.map(r => [r.member, r.principal, r.interest]), [['অনিতা', 500, 20], ['বনিতা', 0, 30]]);
+    assert.deepEqual(m.loans.map(l => [l.member, l.date.slice(8), l.amount]), [['ৰেখা', '22', 400]]);
+    assert.deepEqual(m.entries.map(e => [e.kind, e.amount]).sort(), [['bi', 21], ['bl', 900], ['cb', 100], ['mc', 900], ['sh', 40], ['vc', 60]]);
+    assert.deepEqual(['opening_cash', 'opening_bank', 'closing_cash', 'closing_bank', 'savings_total'].map(f => m.figures.find(x => x.figure === f).amount), [500, 200, 430, 321, 550]);
+  }
+  assert.deepEqual(reading.not_placed.map(x => /7,500/.test(x.text)), [true]);
+});
+
+test('the dates of the entries decide the month, not a heading left from another month', () => {
+  const { reading, problems } = book([['Sheet1', monthSheet('2026-10', 'ছেপ্টেম্বৰ ২০২৬')]]);
+  assert.deepEqual(reading.months.map(m => m.ym), ['2026-10']);
+  assert.deepEqual(reading.months[0].savings.map(s => s.date), ['2026-10-01', '2026-10-08']);
+  assert.match(problems[0], /09\/2026.*10\/2026/);
+});

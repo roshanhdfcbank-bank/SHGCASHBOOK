@@ -6,7 +6,7 @@ A cash book for self help groups that fills itself from photos of handwritten re
 
 | Record | How | What to expect |
 |---|---|---|
-| **Excel or CSV**, up to 3 files | Any table with headings such as Date, Member, Savings, Principal, Interest, Loan, Particulars, Receipt, Payment, or the app's **Excel form** | Exact. Lines that fit no rule are listed, never guessed |
+| **Excel or CSV**, up to 3 files | Any table with headings such as Date, Member, Savings, Principal, Interest, Loan, Particulars, Receipt, Payment, or the app's **Excel form** | Exact. A workbook can have one sheet for each month, in Assamese too; the dates of the entries decide the month. Lines that fit no rule are listed, never guessed |
 | **Handwritten registers**, minutes, savings sheets, loan ledgers in Assamese, Bengali, Hindi or English | Photo or PDF scan, up to 6 pages. Needs internet | Every value is shown below the page for checking before it is added. Unclear ones are marked red |
 | **Paper form** of the app: one digit in each box | Photo. Works without internet | Every number is shown beside its picture for checking |
 | **Printed or typed tables** in English, such as a bank statement | Photo or PDF scan, up to 6 pages | Read like handwriting. Without internet the device reads it by itself, in English only |
@@ -42,12 +42,12 @@ The copies are in the site's Netlify Blobs store `cash-books`. PINs, recovery co
 
 Logins and online copies need the small server part, so dragging the folder to Netlify Drop or using GitHub Pages is not enough. In Netlify choose **Add new project > Import an existing project** and pick this repository. The settings come from `netlify.toml`; there is nothing else to set.
 
-Handwriting is read by Google Gemini through Netlify's AI Gateway, which needs no key and is paid from the Netlify plan's monthly credits. Deploys and visits use the same credits. **When the credits are used up, handwriting stops and Netlify may pause the whole site until the next month**, so keep an eye on the usage page of the Netlify team. These environment variables change the defaults:
+Handwriting is read by Google Gemini through Netlify's AI Gateway, which needs no key and is paid from the Netlify plan's monthly credits. Deploys and visits use the same credits. **When the credits are used up, handwriting stops and Netlify may pause the whole site until the next month**, so keep an eye on the usage page of the Netlify team. The limits below only stop misuse; the free credits last for far fewer photos than 1000 a day. After a change to the Pro plan nothing in the app has to be changed. These environment variables change the defaults:
 
 | Name | Default | Meaning |
 |---|---|---|
-| `SCAN_LOGIN_LIMIT` | 30 | Uploads of handwriting per login and day |
-| `SCAN_SITE_LIMIT` | 60 | Uploads of handwriting per day for the whole site |
+| `SCAN_LOGIN_LIMIT` | 200 | Photos of handwriting per login and day |
+| `SCAN_SITE_LIMIT` | 1000 | Photos of handwriting per day for the whole site |
 | `SCAN_MODEL` | `gemini-3.8-flash` | The Gemini model |
 | `GEMINI_API_KEY` | from Netlify | Your own Google key, billed by Google instead of Netlify |
 
