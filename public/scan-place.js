@@ -31,6 +31,7 @@
     vr: 'VO loan repayment',
     ox: 'Other expense'
   };
+  const MAX_MEMBERS = 20;
   const DEPOSIT_KINDS = ['mc', 'rf', 'vl', 'bi'];
   const BANK_BY_DEFAULT = ['rf', 'vl', 'bi', 'bc'];
   // Tab numbers used by index.html
@@ -138,6 +139,10 @@
         || s.mem.find(x => [nameKey(x.n), nameKey(x.as)].some(k => k && keys.includes(k)));
       if (!m) {
         m = s.mem.find(x => !x.n && !x.as);
+        if (!m && s.mem.length >= MAX_MEMBERS) {
+          add('', TAB.members, `Member: ${r.name || r.name_as}`, 'missed', `An SHG can have up to ${MAX_MEMBERS} members.`);
+          return;
+        }
         if (!m) {
           m = { id: s.nid++, n: '', as: '', o: '' };
           s.mem.push(m);
@@ -443,5 +448,5 @@
     return out;
   }
 
-  return { KINDS, TAB, paise, text, validDate, nameKey, savingsAmount, flows, figure, findProblems, place };
+  return { MAX_MEMBERS, KINDS, TAB, paise, text, validDate, nameKey, savingsAmount, flows, figure, findProblems, place };
 });

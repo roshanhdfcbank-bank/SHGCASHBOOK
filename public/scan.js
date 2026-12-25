@@ -30,7 +30,7 @@ const scan = (() => {
       return u.protocol === 'https:' && u.hostname.includes('.') ? u.origin : '';
     } catch (e) { return ''; }
   }
-  const refresh = () => { if (currentMobile && tab === SCAN_TAB) view(); };
+  const refresh = () => { if (currentMobile && (tab === SCAN_TAB || (tab === 0 && !memberUpload.waiting()))) view(); };
   const setBusy = t => { busy = t; refresh(); };
   /** What is read belongs to one SHG of one login. */
   const owner = () => (currentMobile ? `${currentMobile}/${account.bookId()}` : '');
@@ -109,22 +109,25 @@ const scan = (() => {
     throw new Error(r.body.error || 'Handwriting could not be read just now. Please try again.');
   }
 
-  async function readOnline(shots, members, mine) {
+  /** kind 'members' reads only a list of members. */
+  async function readOnline(shots, members, mine, kind = 'records') {
     setBusy('Sending the pages');
     const now = new Date();
+    const ym = s.activeYm;
     const { id } = await ask('POST', '', {
+      kind,
       images: shots.map(u => ({ type: 'image/jpeg', data: u.slice(u.indexOf(',') + 1) })),
       context: {
         shg: s.shg || '', ym: s.activeYm, today: iso(now.getFullYear(), now.getMonth(), now.getDate()),
         members: members.map(m => ({ id: m.id, name: m.n || '', name_as: m.as || '' }))
       }
     });
-    write(JOB_KEY, JSON.stringify({ id, owner: mine, at: Date.now() }));
-    return follow(id, mine, Date.now());
+    write(JOB_KEY, JSON.stringify({ id, owner: mine, at: Date.now(), kind, ym }));
+    return follow(id, mine, Date.now(), kind);
   }
 
   /** Waits for a reading. Returns null when the user has gone to another SHG or logged out. */
-  async function follow(id, mine, startedAt) {
+  async function follow(id, mine, startedAt, kind) {
     setBusy('Reading the handwriting');
     for (;;) {
       await new Promise(ok => setTimeout(ok, 2500));
@@ -144,12 +147,45 @@ const scan = (() => {
         ask('DELETE', '?id=' + encodeURIComponent(id)).catch(() => {});
         if (job.state === 'failed') throw new Error(job.error);
         const r = job.reading;
+        if (kind === 'members') {
+          if (!r.members.length) throw new Error('No member names were found on this page. Please take the photo again in good light.');
+          return r;
+        }
         if (!r.months.length) throw new Error(`No entries were found on these pages. ${r.not_placed.map(x => `${x.text}: ${x.why}`).join(' ')}`.trim());
         return r;
       }
       if (Date.now() - startedAt > GIVE_UP_MS) { write(JOB_KEY, ''); throw new Error('Reading took too long. Please try again with fewer photos.'); }
       if (busy !== job.step) setBusy(job.step);
     }
+  }
+
+  /** Photos or PDF scans of a member list, for the Members tab. Returns { reading, shots }, or null when the user went elsewhere. */
+  async function readMembers(files, ym) {
+    const mine = owner();
+    if (inApp && !agentUrl()) throw new Error('Please enter the website address in "Upload records" first.');
+    setBusy('Opening the pictures');
+    try {
+      const pages = [];
+      for (const file of files) {
+        try {
+          if (await pdfImport.isPdf(file)) {
+            const got = await pdfRead.read(file, () => {});
+            got.photos.forEach(canvas => pages.push({ canvas }));
+          } else pages.push({ file });
+        } catch (e) { throw new Error(`"${file.name}" could not be opened. Please use a JPG or PNG photo, or a PDF.`); }
+      }
+      if (!pages.length) throw new Error('There is no picture of a member list in this PDF.');
+      if (pages.length > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} pages can be read at a time.`);
+      const shots = [];
+      for (const p of pages) {
+        try { shots.push(await pageRead.photo(p, pages.length > 1 ? MAX_EACH / 2 : MAX_EACH)); } catch (e) {
+          throw new Error('The picture could not be opened. Please use a JPG or PNG photo, or a PDF.');
+        }
+      }
+      if (owner() !== mine || s.activeYm !== ym) return null;
+      const reading = await readOnline(shots, s.mem.filter(m => m.n || m.as), mine, 'members');
+      return reading && { reading, shots };
+    } finally { busy = ''; refresh(); }
   }
 
   /** Puts what the user has checked into the cash book. */
@@ -209,32 +245,34 @@ const scan = (() => {
     }));
   }
 
+  /** Opens Excel and CSV files: [{ name, sheets }]. Throws an Error that can be shown. */
+  async function openSheets(files) {
+    if (files.length > MAX_SHEETS) throw new Error(`Up to ${MAX_SHEETS} Excel files can be read at a time.`);
+    await loadUnzip();
+    const out = [];
+    for (const f of files) {
+      try {
+        if (f.size > 15 * 1024 * 1024) throw new Excel.ExcelError('This Excel file is too large.');
+        const csv = /\.(csv|txt)$/i.test(f.name);
+        out.push({ name: f.name, sheets: csv ? Excel.openCsv(await f.text(), f.name.replace(/\.\w+$/, '')) : Excel.open(new Uint8Array(await f.arrayBuffer()), window.fflate.unzipSync) });
+      } catch (e) {
+        if (!(e instanceof Excel.ExcelError)) console.error(e);
+        throw new Error(`${f.name}: ${e instanceof Excel.ExcelError ? e.message : 'This file could not be read.'} Nothing was changed.`);
+      }
+    }
+    return out;
+  }
+
   async function addSheets(files) {
     const mine = owner();
     error = '';
-    if (files.length > MAX_SHEETS) {
-      error = `Up to ${MAX_SHEETS} Excel files can be read at a time.`;
-      refresh();
-      return;
-    }
     check = null;
     report = null;
     setBusy('Opening the Excel files');
     const forms = [];
     const others = [];
     try {
-      await loadUnzip();
-      for (const f of files) {
-        try {
-          if (f.size > 15 * 1024 * 1024) throw new Excel.ExcelError('This Excel file is too large.');
-          const csv = /\.(csv|txt)$/i.test(f.name);
-          const book = csv ? Excel.openCsv(await f.text(), f.name.replace(/\.\w+$/, '')) : Excel.open(new Uint8Array(await f.arrayBuffer()), window.fflate.unzipSync);
-          (Excel.isForm(book) ? forms : others).push({ name: f.name, sheets: book });
-        } catch (e) {
-          if (!(e instanceof Excel.ExcelError)) console.error(e);
-          throw new Error(`${f.name}: ${e instanceof Excel.ExcelError ? e.message : 'This file could not be read.'} Nothing was changed.`);
-        }
-      }
+      (await openSheets(files)).forEach(f => (Excel.isForm(f.sheets) ? forms : others).push(f));
     } catch (e) {
       if (owner() === mine) { error = e.message; setBusy(''); }
       return;
@@ -283,12 +321,15 @@ const scan = (() => {
     report = null;
     check = null;
     askUrl = false;
+    memberUpload.reset();
     if (busy) return;
     let job = null;
     try { job = JSON.parse(read(JOB_KEY)); } catch (e) {}
     if (!job || job.owner !== owner()) return;
-    follow(job.id, job.owner, job.at)
-      .then(reading => { if (reading) check = { owner: job.owner, pages: [], reading, shots: [] }; }, e => { error = e.message; })
+    follow(job.id, job.owner, job.at, job.kind)
+      .then(reading => {
+        if (reading && job.kind === 'members') { busy = ''; tab = 0; memberUpload.take({ reading, shots: [] }, job.owner, job.ym); } else if (reading) check = { owner: job.owner, pages: [], reading, shots: [] };
+      }, e => { error = e.message; })
       .then(() => { if (owner() === job.owner) setBusy(''); else busy = ''; });
   }
 
@@ -526,5 +567,5 @@ const scan = (() => {
     }
   });
 
-  return { html, resume, agentUrl, isBusy: () => !!busy };
+  return { html, resume, agentUrl, owner, openSheets, readMembers, isBusy: () => !!busy, busyText: () => busy };
 })();

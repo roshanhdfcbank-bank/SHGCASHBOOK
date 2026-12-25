@@ -150,8 +150,18 @@ const account = (() => {
     else add();
   }
 
+  /** Empties the open SHG. It stays open with its name; the other SHGs are not touched. */
   function erase() {
     const id = me.book;
+    me.fresh = true; // an empty SHG that the user wants to keep
+    open(id, createDefaultState(s.shg));
+    Object.assign(me.books[id], { dirty: true, at: Date.now() });
+    store();
+    if (me.online) sync();
+  }
+
+  /** Takes an SHG out of the list, here and online. */
+  function remove(id) {
     if (me.books[id].rev) me.gone.push(id);
     drop(id);
     store();
@@ -476,7 +486,7 @@ const account = (() => {
       const people = d.mem.filter(m => m.n || m.as).length;
       return `<li style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px">
         <span><strong>${esc(d.shg || 'SHG without a name')}</strong><br><small class="m">${people} ${people === 1 ? 'member' : 'members'}, ${esc(formatYmLabel(d.activeYm))}</small></span>
-        ${id === me.book ? '<span class="m">Open now</span>' : `<button type="button" class="b" data-shg-open="${id}">Open</button>`}</li>`;
+        <span style="white-space:nowrap">${id === me.book ? '<span class="m">Open now</span>' : `<button type="button" class="b" data-shg-open="${id}">Open</button>`} <button type="button" class="g" data-shg-remove="${id}" aria-label="Remove ${esc(d.shg || 'this SHG')}">Remove</button></span></li>`;
     }).join('');
     show(`<h3 style="margin-top:0">My SHGs</h3><ul style="list-style:none;padding:0;margin:0 0 10px">${rows}</ul>
       <div class="row2"><button type="button" class="b b-blue" data-shg-add>Add another SHG</button><button type="button" class="g" data-pins>PIN and backup PIN</button><button type="button" class="g" data-acct-close>Close</button></div>`);
@@ -524,7 +534,7 @@ const account = (() => {
       b.remove();
     }
     if (!currentMobile || !me) return;
-    const busy = ('shgAdd' in x || x.shgOpen) && scan.isBusy();
+    const busy = ('shgAdd' in x || x.shgOpen || x.shgRemove) && scan.isBusy();
     if (busy) { close(); showBanner('Please wait until your records have been read, then change the SHG.', 'err'); return; }
     if ('shgs' in x) list();
     else if ('pins' in x) pins();
@@ -532,6 +542,17 @@ const account = (() => {
     else if ('versions' in x) versions();
     else if (x.version) restoreVersion(x.version);
     else if (x.shgOpen) { close(); open(x.shgOpen, me.books[x.shgOpen].data); }
+    else if (x.shgRemove) {
+      const id = x.shgRemove;
+      const name = dataOf(id).shg || 'SHG without a name';
+      close();
+      askConfirm(`Remove "${name}"`, `"${name}" is taken out of your list with all its months${me.online ? ', here, online and on your other devices, with its earlier copies' : ''}. This cannot be undone. Your other SHGs stay.`, 'Remove this SHG', true, () => {
+        if (!me || !me.books[id]) return;
+        remove(id);
+        view();
+        showBanner(`"${name}" was removed.`, 'ok');
+      });
+    }
     else if ('shgAdd' in x) {
       close();
       me.fresh = true; // the user wants an empty one

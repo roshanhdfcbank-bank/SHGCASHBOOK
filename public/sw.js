@@ -1,6 +1,6 @@
-const CACHE = 'shg-cashbook-v12';
+const CACHE = 'shg-cashbook-v13';
 const CORE = [
-  './', './index.html', './scan-place.js', './excel.js', './table.js', './paper-form.js', './page-read.js', './lib/digits.json', './reading-check.js', './scan.js', './account.js', './lib/fflate.min.js', './SHG_Cashbook_Form.xlsx', './pdf-book.js', './pdf-read.js', './pdf-import.js', './manifest.json',
+  './', './index.html', './scan-place.js', './excel.js', './table.js', './member-list.js', './member-upload.js', './paper-form.js', './page-read.js', './lib/digits.json', './reading-check.js', './scan.js', './account.js', './lib/fflate.min.js', './SHG_Cashbook_Form.xlsx', './pdf-book.js', './pdf-read.js', './pdf-import.js', './manifest.json',
   './lib/jspdf.umd.min.js', './lib/html2canvas.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
 ];

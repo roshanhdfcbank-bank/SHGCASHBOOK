@@ -549,7 +549,7 @@
       <button type="button" class="hdr-lock" id="shgs_btn" data-shgs>My SHGs</button>
       <button type="button" class="hdr-save" data-save>Save Data</button>
       <button type="button" class="hdr-share" data-share>Share &amp; Install</button>
-      <button type="button" class="hdr-erase" data-erase>Erase All Data</button>
+      <button type="button" class="hdr-erase" data-erase>Erase This SHG</button>
       <button type="button" class="hdr-lock" data-lock>Logout</button>
     </div>
   </header>
@@ -642,8 +642,10 @@
   <script src="scan-place.js"></script>
   <script src="excel.js"></script>
   <script src="table.js"></script>
+  <script src="member-list.js"></script>
   <script src="paper-form.js"></script>
   <script src="reading-check.js"></script>
+  <script src="member-upload.js"></script>
   <script src="scan.js"></script>
   <script src="account.js"></script>
   <script src="pdf-book.js"></script>
@@ -1064,19 +1066,22 @@
       };
     }
 
+    // A new SHG starts with 10 empty member rows. The most is ScanPlace.MAX_MEMBERS (20).
+    const START_MEMBERS = 10;
+    const blankMembers = () => Array.from({ length: START_MEMBERS }, (_, i) => ({ id: i + 1, n: '', as: '', o: '' }));
+    /** Members with a name or an amount; empty rows are left out of the cash book and the files. */
+    const listedMembers = owed => s.mem.filter(m => m.n || m.as || owed[m.id]);
+
     function createDefaultState(shgName = '') {
       const now = new Date();
       const curYm = ymStr(now.getFullYear(), now.getMonth());
       return {
         shg: shgName,
         activeYm: curYm,
-        nid: 3,
-        mem: [
-          { id: 1, n: '', as: '', o: '' },
-          { id: 2, n: '', as: '', o: '' }
-        ],
+        nid: START_MEMBERS + 1,
+        mem: blankMembers(),
         months: {
-          [curYm]: createEmptyMonth('', '', { 1: '', 2: '' })
+          [curYm]: createEmptyMonth('', '', Object.fromEntries(blankMembers().map(m => [m.id, ''])))
         }
       };
     }
@@ -1084,7 +1089,7 @@
     function normalizeState(raw) {
       if (!raw || typeof raw !== 'object') return createDefaultState();
       const base = createDefaultState(raw.shg || '');
-      base.nid = Number(raw.nid) || 3;
+      base.nid = Number(raw.nid) || START_MEMBERS + 1;
       base.mem = Array.isArray(raw.mem) && raw.mem.length
         ? raw.mem.map((m, idx) => ({ id: Number(m.id) || (idx + 1), n: m.n || '', as: m.as || '', asAuto: !!m.asAuto, o: m.o || '' }))
         : base.mem;
@@ -1941,7 +1946,7 @@
 
       // TAB 1: Members & Opening Internal Lending
       if (tab === 0) {
-        h = `<div class="card card-amber">
+        h = memberUpload.html() + (memberUpload.waiting() ? '' : `<div class="card card-amber">
           <div class="sec-title">
             <h3 style="margin:0">Members &amp; opening internal lending</h3>
             <span class="sec-badge badge-amber">${formatYmLabel(s.activeYm)}</span>
@@ -1960,9 +1965,9 @@
             }).join(''),
             'tb-amber'
           )
-          + `<p style="margin:10px 0 4px"><button type="button" class="b" data-add>+ Add member</button> <button type="button" class="g" data-fillas>Auto-fill Assamese names</button></p>`
+          + `<p style="margin:10px 0 4px"><button type="button" class="b" data-add ${s.mem.length >= ScanPlace.MAX_MEMBERS ? 'disabled' : ''}>+ Add member</button> <button type="button" class="g" data-fillas>Auto-fill Assamese names</button> <span class="m">${s.mem.length} of up to ${ScanPlace.MAX_MEMBERS} rows</span></p>`
           + `<p class="m" style="margin:6px 0 0">Total opening internal lending: <strong id="op_il_tot" style="color:var(--amber)">${fmtR(s.mem.reduce((a, m) => a + A(getMemOpenVal(M, m)), 0))}</strong></p>
-        </div>`;
+        </div>`);
       }
 
       // TAB 2: Month & Year, Opening Balance (Cash, Bank, Total) & 5-Week Group Contributions
@@ -2472,10 +2477,11 @@
     }
 
     function ilFooter(ym, memberOut) {
-      const ilRows = Math.max(1, Math.ceil(s.mem.length / 4));
+      const listed = listedMembers(memberOut);
+      const ilRows = Math.max(1, Math.ceil(listed.length / 4));
       const cells = [];
       for (let i = 0; i < ilRows * 4; i++) {
-        const m = s.mem[i];
+        const m = listed[i];
         if (m) {
           const v = memberOut[m.id] || 0;
           cells.push(`<div class="ilcell"><span>${i + 1}. ${esc(nm(m, i))}</span><span style="${v < 0 ? 'color:#c62828' : ''}">₹${(v / 100).toFixed(2)}</span></div>`);
@@ -2494,7 +2500,8 @@
 
     function buildMonthPages(ym, prevMonthResult = null) {
       const d = analyzeMonth(ym, prevMonthResult);
-      const ilRows = Math.max(1, Math.ceil(s.mem.length / 4));
+      const listed = listedMembers(d.memberOut);
+      const ilRows = Math.max(1, Math.ceil(listed.length / 4));
       const lastCap = Math.min(24, Math.max(10, Math.floor((675 - (56 + ilRows * 19)) / 22)));
       const N0 = 20;
       const N = lastCap - 4;
@@ -2806,7 +2813,7 @@
           [`${t('ilTitle')} (${t('asOn')} ${fd(mxYm(ym))})`],
           ['#', 'Member', 'Outstanding (₹)']
         );
-        s.mem.forEach((mem, i) => L.push([i + 1, nm(mem, i), fmt(d.memberOut[mem.id] || 0)]));
+        listedMembers(d.memberOut).forEach((mem, i) => L.push([i + 1, nm(mem, i), fmt(d.memberOut[mem.id] || 0)]));
         L.push(['', t('totIl'), fmt(s.mem.reduce((a, mem) => a + (d.memberOut[mem.id] || 0), 0))]);
       });
 
@@ -2871,16 +2878,16 @@
     function eraseAllData() {
       if (!currentMobile) return;
       askConfirm(
-        'Erase All Data',
-        `Erase all months, members and entries of "${s.shg || 'this SHG'}"${account.isOnline() ? ', on this device, online and on your other devices, with its earlier copies' : ''}? This cannot be undone. Your login and other SHGs stay.`,
-        'Yes, Erase All Data',
+        `Erase "${s.shg || 'this SHG'}"`,
+        `All months, members and entries of "${s.shg || 'this SHG'}" are cleared${account.isOnline() ? ', here, online and on your other devices' : ''}. It stays open with its name, so you can start again. Your other SHGs and your login are not touched. Download a backup first if you may need the entries.`,
+        'Erase This SHG',
         true,
         () => {
           dirty = false;
           account.erase();
           tab = 0;
           view();
-          showBanner(account.isOnline() ? 'Erased here. The online copy is removed as soon as there is internet.' : 'All data of this SHG has been erased.', 'ok');
+          showBanner(`The entries of "${s.shg || 'this SHG'}" were erased. Your other SHGs were not changed.`, 'ok');
         }
       );
     }
@@ -3004,6 +3011,7 @@
         view();
         showBanner('Assamese names filled for all members. Please review and correct spellings if needed.', 'ok');
       } else if ('add' in x) {
+        if (s.mem.length >= ScanPlace.MAX_MEMBERS) return;
         const newId = s.nid++;
         s.mem.push({ id: newId, n: '', as: '', o: '' });
         activeMonth().memOpen[newId] = '';

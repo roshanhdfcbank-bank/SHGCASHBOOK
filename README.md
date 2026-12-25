@@ -13,6 +13,10 @@ A cash book for self help groups that fills itself from photos of handwritten re
 
 A reading never replaces a different value that is already saved: it shows both and lets you choose. Reading a page twice does not count it twice. **Undo this upload** takes everything back.
 
+### Member list
+
+A new SHG starts with 10 empty member rows and can have up to 20 members (`START_MEMBERS` in `public/index.html`, `MAX_MEMBERS` in `public/scan-place.js`). The **Members** tab has its own upload for an Excel file or a photo of the member list: English name, Assamese name and opening internal lending. Every row is shown for checking first. A restored backup or PDF with more members keeps them all.
+
 ### The forms
 
 - **Excel form** (`public/SHG_Cashbook_Form.xlsx`): one file for one month. To change it, edit `tools/make-form.py` and the places in `public/excel.js` together, then run the script. Old `.xls` files must first be saved as `.xlsx`.
@@ -34,6 +38,7 @@ Each person has one login: mobile number and 4-digit PIN. A login can hold up to
 - **Logins made earlier** keep their 6-digit PIN and their recovery code until the user changes them.
 - **Two devices changed the same SHG:** the app asks which copy to use and keeps the other under **Earlier online copies**, where the state before each day's first change is also kept (30 at most).
 - **Logins that exist only on one device** keep working there. **Save online** gives them a backup PIN and an online copy.
+- **Erase This SHG** empties only the SHG that is open; it stays in the list with its name. **My SHGs > Remove** takes one out of the list, here and online.
 - The mobile number is not checked by SMS. Whoever registers a number first has it.
 
 The copies are in the site's Netlify Blobs store `cash-books`. PINs, recovery codes and sign-ins are stored only as hashes. The cash books are not hidden from the owner of the Netlify account. To remove a login completely, delete the entries `user/<number>`, `book/<number>/` and `old/<number>/` there.

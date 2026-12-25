@@ -1,7 +1,7 @@
 import { GoogleGenAI, ThinkingLevel, MediaResolution } from '@google/genai';
 import { z } from 'zod';
-import { Reading } from './schema.mjs';
-import { SYSTEM, firstMessage, recheckMessage } from './prompt.mjs';
+import { Reading, MemberList } from './schema.mjs';
+import { SYSTEM, MEMBERS_SYSTEM, firstMessage, recheckMessage } from './prompt.mjs';
 import ScanPlace from '../public/scan-place.js';
 import { shrink } from './fit-photos.mjs';
 
@@ -13,8 +13,18 @@ const MAX_READS = 2;
  */
 const MAX_CHARS = 700000;
 const GROUP = 2;
-const SCHEMA = z.toJSONSchema(Reading);
-delete SCHEMA.$schema;
+const jsonSchema = type => { const { $schema, ...rest } = z.toJSONSchema(type); return rest; };
+/** What can be read: whole records, or only a list of members. */
+const KINDS = {
+  records: { type: Reading, schema: jsonSchema(Reading), system: SYSTEM, what: 'entries', check: ScanPlace.findProblems },
+  members: { type: MemberList, schema: jsonSchema(MemberList), system: MEMBERS_SYSTEM, what: 'members', check: checkMembers }
+};
+
+function checkMembers(r) {
+  const sum = Math.round(r.members.reduce((a, m) => a + (m.opening || 0), 0) * 100) / 100;
+  return r.written_total !== null && sum !== r.written_total
+    ? [`The opening loans add up to ${sum}, but the total on the page is ${r.written_total}.`] : [];
+}
 
 /** An error whose message can be shown to the user. */
 export class ScanError extends Error {}
@@ -23,20 +33,37 @@ export class ScanError extends Error {}
  * Reads photos of handwritten or printed records into a Reading, with Google Gemini. On Netlify the key and the
  * address come from Netlify's AI Gateway by themselves; elsewhere set GEMINI_API_KEY.
  */
-export async function readPhotos({ images, context }, { client = new GoogleGenAI({}), onStep = async () => {} } = {}) {
+export async function readPhotos({ images, context, kind = 'records' }, { client = new GoogleGenAI({}), onStep = async () => {} } = {}) {
   const groups = [];
   for (let i = 0; i < images.length; i += GROUP) groups.push(images.slice(i, i + GROUP));
   const parts = await Promise.all(groups.map(async group => {
     for (let limit = MAX_CHARS; ; limit /= 2) {
       try {
-        return await readGroup(group.map(im => shrink(im, limit / group.length)), context, client, onStep);
+        return await readGroup(group.map(im => shrink(im, limit / group.length)), context, KINDS[kind], client, onStep);
       } catch (e) {
         if (!e.tooLarge) throw e;
         if (limit < MAX_CHARS / 4) throw new ScanError('These photos are too large to be read. Please take them again, one page in each photo.');
       }
     }
   }));
-  return join(parts);
+  return kind === 'members' ? joinMembers(parts) : join(parts);
+}
+
+function joinMembers(parts) {
+  const reading = { shg_name: '', members: [], written_total: null };
+  parts.forEach(({ reading: r }) => {
+    reading.shg_name = reading.shg_name || r.shg_name;
+    const before = reading.members.slice();
+    r.members.forEach(m => {
+      const same = before.find(x => ScanPlace.nameKey(x.name) === ScanPlace.nameKey(m.name));
+      if (!same) reading.members.push(m);
+      else if (same.opening === null) same.opening = m.opening;
+    });
+  });
+  return {
+    reading, problems: parts.flatMap(p => p.problems),
+    tokens: { in: parts.reduce((a, p) => a + p.tokens.in, 0), out: parts.reduce((a, p) => a + p.tokens.out, 0) }
+  };
 }
 
 /** One reading out of the readings of several groups of pages. */
@@ -65,12 +92,12 @@ function join(parts) {
 }
 const key = ({ unsure, mode, ...x }) => JSON.stringify(x);
 
-async function readGroup(images, context, client, onStep) {
+async function readGroup(images, context, kind, client, onStep) {
   const contents = [{
     role: 'user',
     parts: [
       ...images.flatMap((im, i) => [{ text: `Photo ${i + 1}:` }, { inlineData: { mimeType: im.type, data: im.data } }]),
-      { text: firstMessage(context, images.length) }
+      { text: firstMessage(context, images.length, kind.what) }
     ]
   }];
   let best = null;
@@ -79,12 +106,12 @@ async function readGroup(images, context, client, onStep) {
     await onStep(read === 1 ? 'Reading the handwriting' : 'The totals did not agree. Looking at the page again');
     let result;
     try {
-      result = await ask(client, contents, tokens);
+      result = await ask(client, kind, contents, tokens);
     } catch (e) {
       if (best) break; // keep the reading we already have
       throw e;
     }
-    const problems = ScanPlace.findProblems(result.reading);
+    const problems = kind.check(result.reading);
     if (!best || problems.length <= best.problems.length) best = { reading: result.reading, problems };
     if (!problems.length) break;
     contents.push(result.content, { role: 'user', parts: [{ text: recheckMessage(problems) }] });
@@ -92,7 +119,7 @@ async function readGroup(images, context, client, onStep) {
   return { ...best, tokens };
 }
 
-async function ask(client, contents, tokens) {
+async function ask(client, kind, contents, tokens) {
   for (let attempt = 1; ; attempt++) {
     let res;
     try {
@@ -100,9 +127,9 @@ async function ask(client, contents, tokens) {
         model: process.env.SCAN_MODEL || 'gemini-3.8-flash',
         contents,
         config: {
-          systemInstruction: SYSTEM,
+          systemInstruction: kind.system,
           responseMimeType: 'application/json',
-          responseJsonSchema: SCHEMA,
+          responseJsonSchema: kind.schema,
           maxOutputTokens: 40000,
           mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
           thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM }
@@ -119,7 +146,7 @@ async function ask(client, contents, tokens) {
     const answer = res.candidates?.[0];
     if (answer?.finishReason === 'MAX_TOKENS') throw new ScanError('There is too much on these photos for one go. Please send fewer pages.');
     const text = (answer?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
-    const parsed = Reading.safeParse(tryJson(text));
+    const parsed = kind.type.safeParse(tryJson(text));
     if (parsed.success) return { reading: parsed.data, content: answer.content };
     console.error('Unusable answer:', answer?.finishReason, res.promptFeedback?.blockReason, parsed.error.issues.slice(0, 3));
     if (attempt >= 2) throw new ScanError('The photos could not be read. Please take them again in good light and try once more.');

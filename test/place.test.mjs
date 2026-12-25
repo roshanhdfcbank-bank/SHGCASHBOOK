@@ -33,7 +33,8 @@ test('every kind of record goes to its place and the month tallies', () => {
   const { s } = app;
   const M = s.months['2026-04'];
   assert.equal(s.shg, 'Jonaki SHG');
-  assert.deepEqual(Array.from(s.mem, m => m.n), ['Rekha Das', 'Mina Bora']); // fills the two blank members
+  assert.deepEqual(Array.from(s.mem, m => m.n).filter(Boolean), ['Rekha Das', 'Mina Bora']);
+  assert.equal(s.mem.length, 10); // fills the first of the ten blank rows
   assert.equal(s.mem[1].as, 'মীনা বৰা');
   assert.deepEqual(Object.keys(s.months), ['2026-04']); // the empty current month is gone
   assert.equal(M.memOpen[1], '2000.00');
@@ -106,7 +107,7 @@ test('known members are matched by id or spelling, not added again', () => {
   const { app, scan } = book();
   scan(april());
   scan(reading({ members: [person('Smt. Rekha  das'), person('Mina Borah', { known_id: 2 })] }));
-  assert.equal(app.s.mem.length, 2);
+  assert.equal(app.s.mem.filter(m => m.n).length, 2);
 });
 
 test('missing dates and a sixth week are reported, not hidden', () => {
@@ -180,4 +181,12 @@ test('sums that do not agree with the totals on the page are found', () => {
   r.months[0].savings[0].members[0].amount = 700;
   r.months[0].repayments[0].date = '2026-04-31';
   assert.match(place.findProblems(r).join('\n'), /members add up to ₹750\.00 but the written total is ₹150\.00[^]*not a real date/);
+});
+
+test('an SHG takes up to 20 members; more are reported, not added', () => {
+  const { app, scan } = book();
+  const out = scan(reading({ members: Array.from({ length: 22 }, (_, i) => person(`Member ${'ABCDEFGHIJKLMNOPQRSTUV'[i]}`)) }));
+  assert.equal(app.s.mem.length, 20);
+  assert.equal(new Set(app.s.mem.map(m => m.id)).size, 20);
+  assert.deepEqual(statuses(out).filter(x => x === 'missed').length, 2);
 });

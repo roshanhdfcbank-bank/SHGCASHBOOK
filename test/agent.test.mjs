@@ -194,3 +194,12 @@ test('the check screen takes over corrections and cleared values', async () => {
   set({ rd: 'months.0.repayments.0.principal' }, '5o0');
   assert.throws(() => check.finish(r), /5o0/);
 });
+
+test('a member list is read with its own instructions, and a wrong total is looked at again', async () => {
+  const m = (name, opening) => ({ name, name_as: '', opening, known_id: 0, unsure: '' });
+  const list = opening => ({ shg_name: '', members: [m('Rekha Das', opening), m('Mina Bora', null)], written_total: 500 });
+  const c = fakeClient(list(300), list(500));
+  const out = await readPhotos({ ...input, kind: 'members' }, { client: c });
+  assert.deepEqual(out.reading.members.map(x => x.opening), [500, null]);
+  assert.deepEqual(out.problems, []);
+});

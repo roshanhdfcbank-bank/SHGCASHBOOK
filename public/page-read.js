@@ -316,6 +316,13 @@ const pageRead = (() => {
     const img = await load(file);
     return toCanvas(img, img.naturalWidth, img.naturalHeight);
   }
+  /** One picture as a JPEG of at most `limit` characters, for the reading service. */
+  async function photo(page, limit) {
+    const canvas = page.canvas || await open(page.file);
+    const url = shrink(canvas, limit);
+    canvas.width = canvas.height = 0;
+    return url;
+  }
   /** A small picture for the list of chosen photos; fails when the file is not a picture. */
   async function thumb(file) {
     const img = await load(file);
@@ -342,5 +349,5 @@ const pageRead = (() => {
     return saveFileBlob(`SHG_Paper_Form_${ym}.pdf`, doc.output('blob'));
   }
 
-  return { read, thumb, print };
+  return { read, thumb, photo, print };
 })();

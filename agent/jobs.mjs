@@ -7,6 +7,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export const MAX_PHOTOS = 6;
 
 const Request = z.object({
+  kind: z.enum(['records', 'members']).default('records'), // versions before 1.8 send no kind
   images: z.array(z.object({
     type: z.enum(['image/jpeg', 'image/png', 'image/webp']),
     data: z.string().min(1).regex(/^[A-Za-z0-9+/]+=*$/)

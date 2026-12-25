@@ -23,7 +23,7 @@ function shown(state) {
   return plain(Object.keys(app.s.months).sort().map(ym => {
     const d = app.analyzeMonth(ym);
     const row = e => [e.dt, e.txt, e.c, e.b];
-    return { ym, R: d.R.map(row), P: d.P.map(row), cl: d.cl, loans: app.s.mem.map(m => d.memberOut[m.id]) };
+    return { ym, R: d.R.map(row), P: d.P.map(row), cl: d.cl, loans: app.s.mem.filter(m => m.n || m.as).map(m => d.memberOut[m.id]) };
   }));
 }
 

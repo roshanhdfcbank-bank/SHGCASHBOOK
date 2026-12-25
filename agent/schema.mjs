@@ -5,6 +5,18 @@ const date = z.string().describe('YYYY-MM-DD, or empty if no date is written or 
 const member = z.string().describe('Exactly the "name" used for this person in the members list.');
 const rupees = z.number().describe('Rupees, for example 1250 or 1250.5');
 
+export const MemberList = z.object({
+  shg_name: z.string().describe('Name of the group if written, else empty.'),
+  members: z.array(z.object({
+    name: z.string().describe('Name in English letters. If the page has it only in another script, write it in English letters the way it is said.'),
+    name_as: z.string().describe('Name in Assamese script if the page has it in Assamese or Bengali script, else empty.'),
+    opening: z.number().nullable().describe('Loan this member owed the group at the start, in rupees; null if the list has no such amount for this member.'),
+    known_id: z.number().int().describe('The id from the known members list if it is the same person, else 0.'),
+    unsure
+  })).describe('Every member of the list, in the order of the page.'),
+  written_total: z.number().nullable().describe('Total of the opening loans as written, else null.')
+});
+
 export const Reading = z.object({
   shg_name: z.string().describe('Name of the group if written, else empty.'),
   members: z.array(z.object({
