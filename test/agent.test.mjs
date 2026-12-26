@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routes, readPhotos, ScanError } from '../agent/read-photos.mjs';
+import { minuteFull, routes, readPhotos, ScanError } from '../agent/read-photos.mjs';
 import { createJobs } from '../agent/jobs.mjs';
 import ScanPlace from '../public/scan-place.js';
 import { april } from './fixtures.mjs';
@@ -220,4 +220,16 @@ test('the free allowance is used first, and the usual way takes over', async () 
   assert.equal(d.sent.length, 1);
   assert.equal(routes({}).length, 1);
   assert.deepEqual(routes({ GOOGLE_FREE_KEY: 'x' }).map(w => [w.model, !!w.free]), [['gemini-3.8-flash', true], ['gemini-3.5-flash-lite', true], ['gemini-3.8-flash', false]]);
+});
+
+test('a full minute is waited for, a full day is not', async () => {
+  const quota = (id, delay) => Object.assign(new Error(JSON.stringify({ error: { code: 429, details: [{ quotaId: `GenerateRequests${id}PerProjectPerModel-FreeTier` }, { retryDelay: delay }] } })), { status: 429 });
+  assert.equal(minuteFull({ detail: quota('PerMinute', '34.2s').message }), 35200);
+  assert.equal(minuteFull({ detail: quota('PerDay', '34s').message }), 0);
+  const [light, usual] = [fakeClient(quota('PerMinute', '0s'), april()), fakeClient()];
+  await readPhotos(input, { ways: [{ client: light, free: true, light: true }, { client: usual }] });
+  assert.deepEqual([light.sent.length, usual.sent.length], [2, 0], 'no credits are spent');
+  const after = fakeClient(april());
+  await readPhotos(input, { ways: [{ client: fakeClient(quota('PerDay', '9s')), free: true, light: true }, { client: after }] });
+  assert.equal(after.sent.length, 1);
 });
