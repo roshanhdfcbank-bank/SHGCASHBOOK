@@ -26,6 +26,20 @@ function checkMembers(r) {
     ? [`The opening loans add up to ${sum}, but the total on the page is ${r.written_total}.`] : [];
 }
 
+/**
+ * Where photos are read, in this order. With GOOGLE_FREE_KEY, a key of a Google project without billing, Google's
+ * free daily allowance is used up first: the better model, then the lighter one, which has a larger allowance. The
+ * site's usual way (Netlify's gateway or GEMINI_API_KEY) comes last, and takes the second look at what the lighter
+ * model read when the sums do not agree.
+ */
+export function routes(env = process.env) {
+  const model = env.SCAN_MODEL || 'gemini-3.8-flash';
+  const usual = { client: new GoogleGenAI({}), model };
+  if (!env.GOOGLE_FREE_KEY) return [usual];
+  const client = new GoogleGenAI({ apiKey: env.GOOGLE_FREE_KEY, httpOptions: { baseUrl: 'https://generativelanguage.googleapis.com' } });
+  return [{ client, model, free: true }, { client, model: env.SCAN_LIGHT_MODEL || 'gemini-3.5-flash-lite', free: true, light: true }, usual];
+}
+
 /** An error whose message can be shown to the user. */
 export class ScanError extends Error {}
 
@@ -33,13 +47,13 @@ export class ScanError extends Error {}
  * Reads photos of handwritten or printed records into a Reading, with Google Gemini. On Netlify the key and the
  * address come from Netlify's AI Gateway by themselves; elsewhere set GEMINI_API_KEY.
  */
-export async function readPhotos({ images, context, kind = 'records' }, { client = new GoogleGenAI({}), onStep = async () => {} } = {}) {
+export async function readPhotos({ images, context, kind = 'records' }, { client, ways = client ? [{ client }] : routes(), onStep = async () => {} } = {}) {
   const groups = [];
   for (let i = 0; i < images.length; i += GROUP) groups.push(images.slice(i, i + GROUP));
   const parts = await Promise.all(groups.map(async group => {
     for (let limit = MAX_CHARS; ; limit /= 2) {
       try {
-        return await readGroup(group.map(im => shrink(im, limit / group.length)), context, KINDS[kind], client, onStep);
+        return await readGroup(group.map(im => shrink(im, limit / group.length)), context, KINDS[kind], ways, onStep);
       } catch (e) {
         if (!e.tooLarge) throw e;
         if (limit < MAX_CHARS / 4) throw new ScanError('These photos are too large to be read. Please take them again, one page in each photo.');
@@ -92,7 +106,7 @@ function join(parts) {
 }
 const key = ({ unsure, mode, ...x }) => JSON.stringify(x);
 
-async function readGroup(images, context, kind, client, onStep) {
+async function readGroup(images, context, kind, ways, onStep) {
   const contents = [{
     role: 'user',
     parts: [
@@ -106,7 +120,7 @@ async function readGroup(images, context, kind, client, onStep) {
     await onStep(read === 1 ? 'Reading the handwriting' : 'The totals did not agree. Looking at the page again');
     let result;
     try {
-      result = await ask(client, kind, contents, tokens);
+      result = await askInTurn(read === 1 ? ways : ways.filter(w => !w.light), kind, contents, tokens);
     } catch (e) {
       if (best) break; // keep the reading we already have
       throw e;
@@ -114,17 +128,27 @@ async function readGroup(images, context, kind, client, onStep) {
     const problems = kind.check(result.reading);
     if (!best || problems.length <= best.problems.length) best = { reading: result.reading, problems };
     if (!problems.length) break;
-    contents.push(result.content, { role: 'user', parts: [{ text: recheckMessage(problems) }] });
+    contents.push(result.light ? { role: 'model', parts: [{ text: JSON.stringify(result.reading) }] } : result.content, { role: 'user', parts: [{ text: recheckMessage(problems) }] });
   }
   return { ...best, tokens };
 }
 
-async function ask(client, kind, contents, tokens) {
+/** Tries one way after the other. The free ones only get one try each: their allowance ends without warning. */
+async function askInTurn(ways, kind, contents, tokens) {
+  for (const way of ways.filter(w => w.free)) {
+    try {
+      return { ...await ask(way, kind, contents, tokens), light: way.light };
+    } catch (e) { console.warn('Free reading not possible, trying the next way:', way.model, e.message); }
+  }
+  return ask(ways.find(w => !w.free), kind, contents, tokens);
+}
+
+async function ask({ client, model, free }, kind, contents, tokens) {
   for (let attempt = 1; ; attempt++) {
     let res;
     try {
       res = await client.models.generateContent({
-        model: process.env.SCAN_MODEL || 'gemini-3.8-flash',
+        model: model || 'gemini-3.8-flash',
         contents,
         config: {
           systemInstruction: kind.system,
@@ -137,7 +161,7 @@ async function ask(client, kind, contents, tokens) {
       });
     } catch (e) {
       const busy = e.status === 429 || e.status >= 500;
-      if (busy && attempt < 3) { await new Promise(ok => setTimeout(ok, attempt * 4000)); continue; }
+      if (busy && !free && attempt < 3) { await new Promise(ok => setTimeout(ok, attempt * 4000)); continue; }
       throw explain(e);
     }
     const u = res.usageMetadata || {};
@@ -149,7 +173,7 @@ async function ask(client, kind, contents, tokens) {
     const parsed = kind.type.safeParse(tryJson(text));
     if (parsed.success) return { reading: parsed.data, content: answer.content };
     console.error('Unusable answer:', answer?.finishReason, res.promptFeedback?.blockReason, parsed.error.issues.slice(0, 3));
-    if (attempt >= 2) throw new ScanError('The photos could not be read. Please take them again in good light and try once more.');
+    if (free || attempt >= 2) throw new ScanError('The photos could not be read. Please take them again in good light and try once more.');
   }
 }
 

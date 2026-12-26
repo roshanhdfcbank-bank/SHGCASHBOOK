@@ -82,3 +82,40 @@ test('only the months in the PDF change, and members keep their place', () => {
   assert.equal(s.months['2026-04'].rp[1].p, '500.00'); // Mina Bora is member 1 here and member 2 in the PDF
   assert.equal(s.mem.length, 7);
 });
+
+test('200 made-up cash books come back exactly from their PDF entries', () => {
+  let seed = 7;
+  const r = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const money = () => (r(4) ? String(1 + r(9000)) : (r(900000) / 100).toFixed(2));
+  for (let k = 0; k < 200; k++) {
+    const one = app.createDefaultState('Group ' + k);
+    const n = 1 + r(20);
+    one.mem = Array.from({ length: n }, (_, i) => ({ id: i * 3 + 1, n: `Name ${String.fromCharCode(65 + i)} ${'xyz'[r(3)]}`, as: `নাম${String.fromCharCode(0x995 + i)}`, asAuto: false, o: '' }));
+    one.nid = 100;
+    one.months = {};
+    for (let m = 1; m <= 1 + r(12); m++) {
+      const ym = `2025-${String(m).padStart(2, '0')}`;
+      const day = () => `${ym}-${String(1 + r(28)).padStart(2, '0')}`;
+      const M = app.createEmptyMonth(money(), money(), {});
+      M.sv.forEach(w => { if (r(3)) { w.d = day(); w.a = money(); } });
+      one.mem.forEach(x => {
+        M.memOpen[x.id] = money();
+        if (!r(3)) M.rp[x.id] = { d: day(), p: money(), i: money() };
+        if (!r(4)) M.fl[x.id] = { d: day(), a: money() };
+      });
+      ['mc', 'rf', 'vl', 'bi', 'cb', 'wd', 'bl', 'sh', 'bc', 'vc', 'vr', 'ox'].forEach(kind => {
+        if (!r(3)) M.L[kind] = Array.from({ length: 1 + r(3) }, () => ({ d: day(), a: money(), t: r(2) ? 'চাহ & "tea" <b>' : '', m: r(2) ? 'b' : 'c' }));
+      });
+      one.months[ym] = M;
+    }
+    one.activeYm = Object.keys(one.months).pop();
+    app.s = app.normalizeState(plain(one));
+    const want = shown(one);
+    // into an empty book, and a second time over itself: nothing doubled
+    const s = app.createDefaultState('');
+    pdfBook.merge(s, plain(app.normalizeState(plain(one))), tools);
+    assert.deepEqual(shown(s), want, 'book ' + k);
+    pdfBook.merge(s, plain(app.normalizeState(plain(one))), tools);
+    assert.deepEqual(shown(s), want, 'again ' + k);
+  }
+});

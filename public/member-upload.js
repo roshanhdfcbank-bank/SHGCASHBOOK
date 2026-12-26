@@ -88,7 +88,7 @@ const memberUpload = (() => {
       <input type="file" id="mb_excel" accept=".xlsx,.xlsm,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple style="display:none">
       <input type="file" id="mb_camera" accept="image/*" capture="environment" style="display:none">
       <input type="file" id="mb_gallery" accept="image/*,application/pdf" multiple style="display:none">
-      <small class="m">Excel is read on this device. Photos are sent through this app's website to Google's reading service (Gemini), only to read them, and deleted there straight after.</small>
+      <small class="m">Excel is read on this device. Photos are sent through this app's website to Google's reading service (Gemini), only to read them. The website deletes them straight after. If it uses Google's free service, Google may use what is sent to improve its products.</small>
     </div>`;
   }
 

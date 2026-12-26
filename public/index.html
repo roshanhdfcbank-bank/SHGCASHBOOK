@@ -1336,7 +1336,7 @@
       (M.sv || []).forEach((w, k) => {
         const amt = A(w?.a);
         if (amt > 0) {
-          addEntry(w.d, 'R', `${t('sv')} (W${k + 1})`, amt, 0, `sv:${k}`, 1, `${t('sv')} Week ${k + 1}`);
+          addEntry(w.d, 'R', t('sv'), amt, 0, `sv:${k}`, 1, `${t('sv')} Week ${k + 1}`);
         }
       });
 
@@ -2198,12 +2198,12 @@
           <div class="pwa-box" style="margin-top:12px">
             <strong style="display:block;margin-bottom:6px">Backup &amp; Restore</strong>
             <div class="row2" style="margin:0 0 6px">
-              <button type="button" class="b b-blue" data-backup>${inApp ? 'Share backup on WhatsApp' : 'Download Backup'}</button>
+              <button type="button" class="b b-blue" data-backup>${inApp ? 'Share backup PDF on WhatsApp' : 'Download Backup (PDF)'}</button>
               <button type="button" class="g" data-versions>Earlier online copies</button>
               <button type="button" class="g" data-restore>Restore from Backup or PDF</button>
               <input type="file" id="restore_file" accept=".json,.pdf,application/json,application/pdf" multiple style="display:none">
             </div>
-            <small class="m">A backup file holds all months, members and entries, so share it only with people who may see them. Your PIN is not in it. Restoring a backup file replaces the current data. Cash book PDFs, also from earlier versions, only add or replace the months they contain. You can choose several PDFs at once.</small>
+            <small class="m">The backup is one PDF with all months, members and entries, so share it only with people who may see them. Your PIN is not in it. A backup or a cash book PDF, also from earlier versions, fills every entry back into its place: the months in it are added or replaced, all others stay. You can choose several PDFs at once. Older backup files (.json) still work and replace everything.</small>
           </div>
           <p class="m" id="msg"></p>
         </div>
@@ -2484,7 +2484,7 @@
         const m = listed[i];
         if (m) {
           const v = memberOut[m.id] || 0;
-          cells.push(`<div class="ilcell"><span>${i + 1}. ${esc(nm(m, i))}</span><span style="${v < 0 ? 'color:#c62828' : ''}">₹${(v / 100).toFixed(2)}</span></div>`);
+          cells.push(`<div class="ilcell"><span>${esc(nm(m, i))}</span><span style="${v < 0 ? 'color:#c62828' : ''}">₹${(v / 100).toFixed(2)}</span></div>`);
         } else {
           cells.push('<div class="ilcell"><span></span><span></span></div>');
         }
@@ -2728,19 +2728,38 @@
       return `${(s.shg || 'SHG').replace(/[^\w]+/g, '_')}_CashBook_${tag}.${ext}`;
     }
 
-    async function exportPdf() {
+    let makingPdf = false;
+    function exportPdf() {
       const { yms, error } = getSelectedReportMonths();
-      if (error) return;
-      const msgEl = $('#msg');
-      if (msgEl) msgEl.textContent = 'Loading PDF engine...';
+      return error ? null : makePdf(yms, reportFilename('pdf', yms));
+    }
+
+    /** Draws the months as cash book pages with their entries inside. Returns true when the file was saved or shared. */
+    async function makePdf(yms, name) {
+      if (makingPdf) return false; // the line below the buttons shows how far it is
+      makingPdf = true;
+      let blob = null;
+      try { blob = await drawPdf(yms); } catch (e) {
+        console.error(e);
+        if ($('#msg')) $('#msg').innerHTML = '<span class="bad">The PDF could not be made. Please close other apps and try again.</span>';
+      } finally { makingPdf = false; }
+      if (!blob) return false;
+      const ok = await saveFileBlob(name, blob);
+      if (ok && $('#msg')) $('#msg').textContent = shares ? 'PDF ready to share.' : 'PDF downloaded.';
+      return ok;
+    }
+
+    async function drawPdf(yms) {
+      const msgEl = { set textContent(t) { if ($('#msg')) $('#msg').textContent = t; }, set innerHTML(t) { if ($('#msg')) $('#msg').innerHTML = t; } };
+      msgEl.textContent = 'Loading PDF engine...';
       try {
         await ensurePdfLibs();
       } catch (err) {
-        if (msgEl) msgEl.innerHTML = '<span class="bad">Unable to load PDF engine. Please check your internet connection and try again.</span>';
-        return;
+        msgEl.innerHTML = '<span class="bad">Unable to load PDF engine. Please check your internet connection and try again.</span>';
+        return null;
       }
 
-      if (msgEl) msgEl.textContent = 'Preparing PDF…';
+      msgEl.textContent = 'Preparing PDF…';
       if (as) {
         ensureBengaliFont();
         try { await Promise.all(['', '600 ', '700 '].map(b => document.fonts.load(b + '16px "Noto Sans Bengali"', 'অ'))); } catch (e) {}
@@ -2756,7 +2775,7 @@
 
       const docPdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
       // The entries travel inside the PDF, so that it can be restored exactly. No mobile number, no PIN.
-      const inside = { shg: s.shg, nid: s.nid, activeYm: yms[yms.length - 1], mem: s.mem, months: {} };
+      const inside = { shg: s.shg, nid: s.nid, activeYm: yms.includes(s.activeYm) ? s.activeYm : yms[yms.length - 1], mem: s.mem, months: {} };
       yms.forEach(ym => {
         const M = s.months[ym] || createEmptyMonth();
         const memOpen = {};
@@ -2770,15 +2789,15 @@
       document.body.appendChild(w);
 
       for (let i = 0; i < allHtml.length; i++) {
+        if (allHtml.length > 4) msgEl.textContent = `Preparing page ${i + 1} of ${allHtml.length}…`;
         w.innerHTML = allHtml[i];
         const c = await window.html2canvas(w.firstChild, { scale: 2 });
         if (i) docPdf.addPage();
         docPdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
       }
       w.remove();
-      if (msgEl) msgEl.textContent = 'PDF ready.';
-      const ok = await saveFileBlob(reportFilename('pdf', yms), docPdf.output('blob'));
-      if (ok && msgEl) msgEl.textContent = shares ? 'PDF ready to share.' : 'PDF downloaded.';
+      msgEl.textContent = 'PDF ready.';
+      return docPdf.output('blob');
     }
 
     function exportCsv() {
@@ -2811,10 +2830,10 @@
           ['', '', '', '', '', '', t('cl'), fmt(d.cl.c), fmt(d.cl.b), fmt(d.cl.c + d.cl.b)],
           [],
           [`${t('ilTitle')} (${t('asOn')} ${fd(mxYm(ym))})`],
-          ['#', 'Member', 'Outstanding (₹)']
+          ['Member', 'Outstanding (₹)']
         );
-        listedMembers(d.memberOut).forEach((mem, i) => L.push([i + 1, nm(mem, i), fmt(d.memberOut[mem.id] || 0)]));
-        L.push(['', t('totIl'), fmt(s.mem.reduce((a, mem) => a + (d.memberOut[mem.id] || 0), 0))]);
+        listedMembers(d.memberOut).forEach((mem, i) => L.push([nm(mem, i), fmt(d.memberOut[mem.id] || 0)]));
+        L.push([t('totIl'), fmt(s.mem.reduce((a, mem) => a + (d.memberOut[mem.id] || 0), 0))]);
       });
 
       saveFileBlob(reportFilename('csv', yms), new Blob(['\ufeff' + L.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -3063,16 +3082,12 @@
     async function downloadBackup() {
       if (!currentMobile) return;
       saveAccountData(true);
-      const payload = {
-        app: 'SHG Cash Book',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        data: s
-      };
-      const stamp = new Date().toISOString().slice(0, 10);
-      const fname = `${(s.shg || 'SHG').replace(/[^\w]+/g, '_')}_CashBook_Backup_${stamp}.json`;
-      const ok = await saveFileBlob(fname, new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' }));
-      if (ok) showBanner(shares ? 'Send the backup to yourself or to someone you trust. It holds all entries, but not your PIN.' : 'Backup file saved. Keep it safe (e.g. WhatsApp it to yourself or save to Drive).', 'ok');
+      const used = Object.keys(s.months).filter(k => !isBlankMonth(s.months[k])).sort();
+      const now = new Date();
+      const stamp = iso(now.getFullYear(), now.getMonth(), now.getDate());
+      const fname = `${(s.shg || 'SHG').replace(/[^\w]+/g, '_')}_CashBook_Backup_${stamp}.pdf`;
+      const ok = await makePdf(used.length ? used : [s.activeYm], fname);
+      if (ok) showBanner(shares ? 'Send the backup to yourself or to someone you trust. It holds all entries, but not your PIN.' : 'Backup PDF saved. Keep it safe (e.g. WhatsApp it to yourself or save to Drive).', 'ok');
     }
 
     /** The PDFs among the chosen files. Phones often give files no type, so the content decides. */

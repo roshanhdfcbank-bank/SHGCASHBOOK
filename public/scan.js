@@ -21,7 +21,9 @@ const scan = (() => {
   const read = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   const write = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
   // On the website the logins are at the same address. The Android app must know where they are.
-  const agentUrl = () => (inApp ? read(URL_KEY) || window.AndroidBridge.agentUrl() : '');
+  // The web app can also be opened from GitHub Pages, which has no logins of its own.
+  const SITE = 'https://shg-cashbook-agent.netlify.app';
+  const agentUrl = () => (inApp ? read(URL_KEY) || window.AndroidBridge.agentUrl() : /\.github\.io$/.test(location.hostname) ? SITE : '');
 
   /** "my-site.netlify.app/" becomes "https://my-site.netlify.app"; anything unusable becomes "". */
   function cleanUrl(v) {
@@ -42,6 +44,7 @@ const scan = (() => {
     error = '';
     check = null;
     const list = [...files].slice(0, MAX_PHOTOS - photos.length);
+    const cashBooks = []; // PDFs of this app; opened together at the end
     if (files.length > list.length) error = `Up to ${MAX_PHOTOS} pages can be read at a time. Send the rest afterwards.`;
     setBusy('Opening the pictures');
     for (const f of list) {
@@ -49,7 +52,7 @@ const scan = (() => {
         if (await pdfImport.isPdf(f)) {
           const got = await pdfRead.read(f, () => {});
           if (owner() !== mine) break;
-          if (got.book || got.pages.length) { pdfImport.open([f]); continue; } // a cash book of this app
+          if (got.book || got.pages.length) { cashBooks.push(f); continue; } // a cash book of this app
           got.photos.slice(0, MAX_PHOTOS - photos.length).forEach((canvas, i) => photos.push({ name: `${f.name}, page ${i + 1}`, canvas, url: '' }));
         } else photos.push({ name: f.name, file: f, url: await pageRead.thumb(f) });
       } catch (e) {
@@ -58,7 +61,8 @@ const scan = (() => {
     }
     if (owner() !== mine) { photos = []; busy = ''; return; }
     setBusy('');
-    if (thenRead && photos.length && !error) start();
+    if (cashBooks.length) pdfImport.open(cashBooks);
+    else if (thenRead && photos.length && !error) start();
   }
 
   async function start() {
@@ -475,13 +479,15 @@ const scan = (() => {
         <button type="button" class="b" data-scan-camera>Take a photo</button>
         <button type="button" class="b b-blue" data-scan-gallery>Choose photos</button>
         <button type="button" class="b b-blue" data-scan-excel>Upload Excel (up to ${MAX_SHEETS})</button>
+        <button type="button" class="b" data-scan-pdf>Cash book PDF or backup</button>
         ${photos.length ? '<button type="button" class="b" data-scan-start>Read these pages</button>' : ''}
       </div>`;
     return `<div class="card card-blue">
-        <h3>Fill the cash book from photos or Excel</h3>
+        <h3>Fill the cash book from photos, Excel or PDF</h3>
         <ul class="m" style="margin:0 0 8px;padding-left:18px;line-height:1.5">
           <li><strong>Excel:</strong> any sheet with headings such as Date, Member, Savings, Principal, Interest, Loan, Particulars, Receipt, Payment. Or use the Excel form.</li>
           <li><strong>Handwriting:</strong> take a photo of your register, minutes, savings sheet or loan ledger, in Assamese, Bengali, Hindi or English. Hold the phone straight, in good light, one page in each photo.</li>
+          <li><strong>Cash book PDF:</strong> earlier months or a backup made by this app. Every entry goes back into its place, without internet and at no cost.</li>
           <li><strong>Printed pages:</strong> photos or PDF scans of passbooks and bank statements.</li>
           <li><strong>Paper form:</strong> an extra form with boxes, which can be read without internet.</li>
         </ul>
@@ -495,8 +501,9 @@ const scan = (() => {
         <input type="file" id="scan_camera" accept="image/*" capture="environment" style="display:none">
         <input type="file" id="scan_excel" accept=".xlsx,.xlsm,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple style="display:none">
         <input type="file" id="scan_gallery" accept="image/*,application/pdf" multiple style="display:none">
+        <input type="file" id="scan_pdf" accept=".pdf,application/pdf" multiple style="display:none">
         ${inApp && !busy && !askUrl ? '<p style="margin:0 0 8px"><button type="button" class="g" data-scan-setup>Website address</button></p>' : ''}
-        <small class="m">Excel files and the paper form are read on this device. Photos of other pages are sent through this app's website to Google's reading service (Gemini), only to read them. The website deletes them straight after.</small>
+        <small class="m">Excel files and the paper form are read on this device. Photos of other pages are sent through this app's website to Google's reading service (Gemini), only to read them. The website deletes them straight after. If it uses Google's free service, Google may use what is sent to improve its products.</small>
       </div>
       ${report && report.data === s ? reportHtml() : ''}`;
   }
@@ -516,7 +523,7 @@ const scan = (() => {
 
   document.addEventListener('change', e => {
     if (check && check.reading && e.target.closest('#scan_check') && readingCheck.change(check.reading, e.target)) { refresh(); return; }
-    if (!['scan_camera', 'scan_gallery', 'scan_excel'].includes(e.target.id)) return;
+    if (!['scan_camera', 'scan_gallery', 'scan_excel', 'scan_pdf'].includes(e.target.id)) return;
     const files = [...e.target.files];
     e.target.value = '';
     if (e.target.id === 'scan_excel') {
@@ -524,7 +531,7 @@ const scan = (() => {
       return;
     }
     // Chosen photos are read straight away. The camera gives one page at a time, so wait for the button.
-    if (files.length && !busy) addPhotos(files, e.target.id === 'scan_gallery');
+    if (files.length && !busy) addPhotos(files, e.target.id !== 'scan_camera');
   });
 
   document.addEventListener('submit', e => {
@@ -547,6 +554,7 @@ const scan = (() => {
     if ('scanCamera' in x) document.getElementById('scan_camera').click();
     else if ('scanGallery' in x) document.getElementById('scan_gallery').click();
     else if ('scanExcel' in x) document.getElementById('scan_excel').click();
+    else if ('scanPdf' in x) document.getElementById('scan_pdf').click();
     else if ('scanForm' in x) getForm();
     else if ('scanPrint' in x) printForm();
     else if ('scanAdd' in x) addChecked();

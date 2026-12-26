@@ -55,12 +55,20 @@ Handwriting is read by Google Gemini through Netlify's AI Gateway, which needs n
 | `SCAN_SITE_LIMIT` | 1000 | Photos of handwriting per day for the whole site |
 | `SCAN_MODEL` | `gemini-3.8-flash` | The Gemini model |
 | `GEMINI_API_KEY` | from Netlify | Your own Google key, billed by Google instead of Netlify |
+| `GOOGLE_FREE_KEY` | none | Key of a Google project **without billing**. Its free daily allowance is used up before anything else; what is left goes the usual way |
+| `SCAN_LIGHT_MODEL` | `gemini-3.5-flash-lite` | The lighter model for `GOOGLE_FREE_KEY`, used when the better one's free allowance is finished |
 
-If the web address changes, use **Download Backup** on the old one and restore it on the new one.
+On Google's free service Google may use what is sent to improve its products; the app says so under the upload buttons. Free allowances change without notice and are shown in Google AI Studio.
+
+If the web address changes, use **Download Backup (PDF)** on the old one and restore it on the new one.
+
+### Web app without the Netlify badge
+
+Netlify puts a "Powered by Netlify" badge on pages it serves for free teams; only a paid plan can switch it off. `public/` also runs from GitHub Pages at `https://roshanhdfcbank-bank.github.io/shgcashbook/`: there it uses the logins and the reading service of the Netlify site (`SITE` in `public/scan.js`, `APPS` in `agent/http.mjs`), so the same mobile number and PIN work.
 
 ## Restoring from cash book PDFs
 
-**Restore from Backup or PDF** (Cash Book tab, and the login screen) also takes cash book PDFs, several at once. Only the months in the PDF are added or replaced.
+**Download Backup (PDF)** makes one PDF with every month; its entries are also stored inside the file, so restoring is exact. **Restore from Backup or PDF** (Cash Book tab, and the login screen) and **Upload records > Cash book PDF or backup** also takes cash book PDFs, several at once. Only the months in the PDF are added or replaced.
 
 - **PDFs made from now on** carry their entries inside the file (without mobile number and PIN), so they are restored exactly.
 - **PDFs from earlier versions** are pictures of the pages. They are read on the device with Tesseract, in English and Assamese, and compared with the totals printed on each page. Nothing is sent anywhere. Names, and anything printed unclearly, are shown next to their picture for the user to check.

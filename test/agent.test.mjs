@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readPhotos, ScanError } from '../agent/read-photos.mjs';
+import { routes, readPhotos, ScanError } from '../agent/read-photos.mjs';
 import { createJobs } from '../agent/jobs.mjs';
 import ScanPlace from '../public/scan-place.js';
 import { april } from './fixtures.mjs';
@@ -155,6 +155,8 @@ test('the Android app may call the agent, other sites may not', async () => {
   const app = await ask('https://appassets.androidplatform.net');
   assert.equal(app.status, 204);
   assert.match(app.headers.get('access-control-allow-headers'), /authorization/);
+  assert.equal((await ask('https://roshanhdfcbank-bank.github.io')).headers.get('access-control-allow-origin'), 'https://roshanhdfcbank-bank.github.io');
+  assert.equal((await ask('https://other.github.io')).headers.get('access-control-allow-origin'), null);
   assert.equal((await ask('https://evil.example')).headers.get('access-control-allow-origin'), null);
 });
 
@@ -202,4 +204,20 @@ test('a member list is read with its own instructions, and a wrong total is look
   const out = await readPhotos({ ...input, kind: 'members' }, { client: c });
   assert.deepEqual(out.reading.members.map(x => x.opening), [500, null]);
   assert.deepEqual(out.problems, []);
+});
+
+test('the free allowance is used first, and the usual way takes over', async () => {
+  const full = Object.assign(new Error('quota'), { status: 429 });
+  const [a, b, c] = [fakeClient(full, full), fakeClient(misread(), april()), fakeClient(april(), april())];
+  const ways = [{ client: a, model: 'good', free: true }, { client: b, model: 'light', free: true, light: true }, { client: c, model: 'good' }];
+  const out = await readPhotos(input, { ways });
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual([a, b, c].map(x => x.sent.length), [2, 1, 1], 'the better model looks again at what the lighter one misread');
+  assert.equal(c.sent[0].contents.length, 3);
+  assert.doesNotMatch(JSON.stringify(c.sent[0].contents[1]), /thoughtSignature/);
+  const d = fakeClient(april());
+  await readPhotos(input, { ways: [{ client: fakeClient(full), free: true }, { client: fakeClient(full), free: true, light: true }, { client: d }] });
+  assert.equal(d.sent.length, 1);
+  assert.equal(routes({}).length, 1);
+  assert.deepEqual(routes({ GOOGLE_FREE_KEY: 'x' }).map(w => [w.model, !!w.free]), [['gemini-3.8-flash', true], ['gemini-3.5-flash-lite', true], ['gemini-3.8-flash', false]]);
 });

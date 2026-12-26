@@ -135,7 +135,9 @@ const pdfImport = (() => {
     const asks = files.map((f, fi) => (f.draft ? f.draft.questions.map((q, qi) => question(f, q, fi, qi)).join('') : '')).join('');
     const names = files.map((f, fi) => (f.draft ? f.draft.members.map((m, i) => `<div class="pdf-q">
         <img alt="" src="${esc(m.picture)}"><input data-pdf-name="${fi}:${i}" aria-label="Name of member ${i + 1}" value="${esc(m.name)}"></div>`).join('') : '')).join('');
-    show(`${errors}
+    const shown = usable.map(f => (f.book || f.draft).shg).find(n => n && s.shg && ScanPlace.nameKey(n) !== ScanPlace.nameKey(s.shg));
+    const other = shown ? `<div class="err-box"><strong>Is this the right SHG?</strong><br>This PDF is of "${esc(shown)}", but the cash book of "${esc(s.shg)}" is open. For another group press Cancel, then "My SHGs" and "Add another SHG", and choose the PDF there.</div>` : '';
+    show(`${errors}${other}
       <div id="pdf_months">${summary().html}</div>
       ${asks ? `<h3>Please check these</h3><p class="m">They were not printed clearly. Compare each one with its picture.</p>${asks}` : ''}
       ${names ? `<h3>Member names</h3><p class="m">Amounts were checked against the totals. Names cannot be, so please compare them with the pictures.</p>${names}` : ''}
