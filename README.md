@@ -117,9 +117,32 @@ Add `-PagentUrl=https://your-site.netlify.app` to fill in the address for your u
 
 Releases are signed with `android/shg-signing-key.jks`, described by `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Neither is in git. Keep both safe and private: phones accept an update only if it is signed with the same key.
 
+## On Google Cloud
+
+The same app also runs on Google Cloud, without the Netlify badge. In [Cloud Shell](https://shell.cloud.google.com):
+
+```
+git clone -b claude/tender-mccarthy-xfypvh https://github.com/roshanhdfcbank-bank/shgcashbook
+cd shgcashbook && bash google/setup.sh
+```
+
+The script asks for the project, the free Gemini key and how many photos a day may cost money (0 unless you say otherwise), then shows the web link. Run it again to update the app.
+
+| Service | What for |
+|---|---|
+| Cloud Run | The web app, logins and readings (`server.mjs`, `Dockerfile`) |
+| Cloud Storage | Two private buckets in Mumbai: cash books, and photos until they are read |
+| Cloud Tasks | Starts each reading, and tries again when the start fails |
+| Secret Manager | The free Gemini key |
+| Vertex AI | Paid readings, only when `SCAN_PAID_LIMIT` is above 0 |
+
+Google Cloud needs a billing account even when everything stays within the free allowances. The free Gemini key must belong to **another project without billing**; a key of a project with billing is charged. A budget sends an e-mail when costs reach US$1 and US$5, but does not stop them.
+
+Logins and cash books are separate from those on Netlify. To move an SHG, use **Download Backup (PDF)** on the old link and restore it on the new one. In the Android app the address can be changed under **Upload records > Website address**.
+
 ## Privacy
 
-Excel files, cash book PDFs and the paper form are read on the device. Photos of other pages go to the site and from there to Google Gemini through Netlify's AI Gateway. The site deletes each photo as soon as its reading starts, and the result when the app has fetched it, at the latest after a day. The entries of each SHG are kept online for its login, as described above.
+Excel files, cash book PDFs and the paper form are read on the device. Photos of other pages go to the site and from there to Google Gemini, on Netlify through its AI Gateway. The site deletes each photo as soon as its reading starts, and the result when the app has fetched it, at the latest after a day. The entries of each SHG are kept online for its login, as described above.
 
 ## Run it on a computer
 
@@ -138,7 +161,8 @@ npm test
 | `agent/jobs.mjs` | An upload becomes a job, because reading can take longer than a web request |
 | `public/reading-check.js` | The screen where the user checks what was read |
 | `agent/accounts.mjs` | Logins and online copies |
-| `netlify/functions/`, `server.mjs` | The server part on Netlify and on your computer |
+| `netlify/functions/`, `agent/netlify.mjs` | The server part on Netlify |
+| `server.mjs`, `agent/google.mjs`, `google/setup.sh` | The server part on Google Cloud and on your computer |
 | `public/scan-place.js` | Puts a reading into the cash book |
 | `public/scan.js` | The Upload records tab |
 | `public/excel.js`, `public/lib/fflate.min.js` | Opens Excel and CSV files (fflate 0.8.4), reads the Excel form |

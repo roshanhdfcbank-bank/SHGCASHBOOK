@@ -4,7 +4,7 @@ import { reply, withAndroid } from './http.mjs';
 import { readPhotos, ScanError } from './read-photos.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
-export const MAX_PHOTOS = 6;
+export const MAX_PHOTOS = 20;
 
 const Request = z.object({
   kind: z.enum(['records', 'members']).default('records'), // versions before 1.8 send no kind

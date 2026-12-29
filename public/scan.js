@@ -8,7 +8,6 @@ const scan = (() => {
   const JOB_KEY = 'shgcb_scan_job';
   const MAX_EACH = 690000; // characters in one photo; two pages are read together, see agent/read-photos.mjs
   const GIVE_UP_MS = 14 * 60 * 1000;
-  const MAX_PHOTOS = 6;
   const MAX_SHEETS = 3;
 
   let photos = [];      // { name, file or canvas, url }
@@ -24,6 +23,9 @@ const scan = (() => {
   // The web app can also be opened from GitHub Pages, which has no logins of its own.
   const SITE = 'https://shg-cashbook-agent.netlify.app';
   const agentUrl = () => (inApp ? read(URL_KEY) || window.AndroidBridge.agentUrl() : /\.github\.io$/.test(location.hostname) ? SITE : '');
+
+  /** Pages in one upload. Netlify takes smaller uploads than Google Cloud. */
+  const maxPhotos = () => (/\.netlify\.app$/.test(agentUrl() || location.hostname) ? 12 : 20);
 
   /** "my-site.netlify.app/" becomes "https://my-site.netlify.app"; anything unusable becomes "". */
   function cleanUrl(v) {
@@ -43,9 +45,9 @@ const scan = (() => {
     const mine = owner();
     error = '';
     check = null;
-    const list = [...files].slice(0, MAX_PHOTOS - photos.length);
+    const list = [...files].slice(0, maxPhotos() - photos.length);
     const cashBooks = []; // PDFs of this app; opened together at the end
-    if (files.length > list.length) error = `Up to ${MAX_PHOTOS} pages can be read at a time. Send the rest afterwards.`;
+    if (files.length > list.length) error = `Up to ${maxPhotos()} pages can be read at a time. Send the rest afterwards.`;
     setBusy('Opening the pictures');
     for (const f of list) {
       try {
@@ -53,7 +55,7 @@ const scan = (() => {
           const got = await pdfRead.read(f, () => {});
           if (owner() !== mine) break;
           if (got.book || got.pages.length) { cashBooks.push(f); continue; } // a cash book of this app
-          got.photos.slice(0, MAX_PHOTOS - photos.length).forEach((canvas, i) => photos.push({ name: `${f.name}, page ${i + 1}`, canvas, url: '' }));
+          got.photos.slice(0, maxPhotos() - photos.length).forEach((canvas, i) => photos.push({ name: `${f.name}, page ${i + 1}`, canvas, url: '' }));
         } else photos.push({ name: f.name, file: f, url: await pageRead.thumb(f) });
       } catch (e) {
         error = `"${f.name}" could not be opened. Please use a JPG or PNG photo, or a PDF.`;
@@ -179,7 +181,7 @@ const scan = (() => {
         } catch (e) { throw new Error(`"${file.name}" could not be opened. Please use a JPG or PNG photo, or a PDF.`); }
       }
       if (!pages.length) throw new Error('There is no picture of a member list in this PDF.');
-      if (pages.length > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} pages can be read at a time.`);
+      if (pages.length > maxPhotos()) throw new Error(`Up to ${maxPhotos()} pages can be read at a time.`);
       const shots = [];
       for (const p of pages) {
         try { shots.push(await pageRead.photo(p, pages.length > 1 ? MAX_EACH / 2 : MAX_EACH)); } catch (e) {
@@ -486,7 +488,7 @@ const scan = (() => {
         <h3>Fill the cash book from photos, Excel or PDF</h3>
         <ul class="m" style="margin:0 0 8px;padding-left:18px;line-height:1.5">
           <li><strong>Excel:</strong> any sheet with headings such as Date, Member, Savings, Principal, Interest, Loan, Particulars, Receipt, Payment. Or use the Excel form.</li>
-          <li><strong>Handwriting:</strong> take a photo of your register, minutes, savings sheet or loan ledger, in Assamese, Bengali, Hindi or English. Hold the phone straight, in good light, one page in each photo.</li>
+          <li><strong>Handwriting:</strong> take a photo of your register, minutes, savings sheet or loan ledger, in Assamese, Bengali, Hindi or English. Hold the phone straight, in good light, one page in each photo, up to ${maxPhotos()} pages at a time.</li>
           <li><strong>Cash book PDF:</strong> earlier months or a backup made by this app. Every entry goes back into its place, without internet and at no cost.</li>
           <li><strong>Printed pages:</strong> photos or PDF scans of passbooks and bank statements.</li>
           <li><strong>Paper form:</strong> an extra form with boxes, which can be read without internet.</li>

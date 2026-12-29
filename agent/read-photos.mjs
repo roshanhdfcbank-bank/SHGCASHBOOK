@@ -120,7 +120,7 @@ async function readGroup(images, context, kind, ways, onStep) {
     await onStep(read === 1 ? 'Reading the handwriting' : 'The totals did not agree. Looking at the page again');
     let result;
     try {
-      result = await askInTurn(read === 1 ? ways : ways.filter(w => !w.light), kind, contents, tokens);
+      result = await askInTurn(read === 1 || ways.every(w => w.free) ? ways : ways.filter(w => !w.light), kind, contents, tokens, images.length);
     } catch (e) {
       if (best) break; // keep the reading we already have
       throw e;
@@ -137,7 +137,7 @@ async function readGroup(images, context, kind, ways, onStep) {
  * Tries one way after the other. The free ones have an allowance per minute and per day. When only the minute is full,
  * the lighter model, the last free one, is asked again after the pause Google names; photos are read in the background.
  */
-async function askInTurn(ways, kind, contents, tokens) {
+async function askInTurn(ways, kind, contents, tokens, photos) {
   for (const way of ways.filter(w => w.free)) {
     for (let waits = 0; ; waits++) {
       try {
@@ -149,7 +149,12 @@ async function askInTurn(ways, kind, contents, tokens) {
       }
     }
   }
-  return ask(ways.find(w => !w.free), kind, contents, tokens);
+  const usual = ways.find(w => !w.free);
+  if (!usual || (usual.allow && !await usual.allow(photos))) {
+    throw new ScanError(ways.length ? 'The free reading of this site is used up for today, or Google is busy. Please try again later. Excel files, the paper form and cash book PDFs can still be read.'
+      : 'Handwriting reading is not set up on this site yet. Please tell the person who runs this site. Excel files, the paper form and cash book PDFs can be read.');
+  }
+  return ask(usual, kind, contents, tokens);
 }
 
 /** Milliseconds to wait when only the allowance of this minute is used up, else 0. */

@@ -1,0 +1,10 @@
+# Only what the Dockerfile copies is sent to Google
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!server.mjs
+!agent/
+!agent/**
+!public/
+!public/**
