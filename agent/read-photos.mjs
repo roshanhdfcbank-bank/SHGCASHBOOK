@@ -120,7 +120,7 @@ async function readGroup(images, context, kind, ways, onStep) {
     await onStep(read === 1 ? 'Reading the handwriting' : 'The totals did not agree. Looking at the page again');
     let result;
     try {
-      result = await askInTurn(read === 1 || ways.every(w => w.free) ? ways : ways.filter(w => !w.light), kind, contents, tokens, images.length);
+      result = await askInTurn(read === 1 ? ways : ways.filter(w => !w.light), kind, contents, tokens);
     } catch (e) {
       if (best) break; // keep the reading we already have
       throw e;
@@ -133,36 +133,14 @@ async function readGroup(images, context, kind, ways, onStep) {
   return { ...best, tokens };
 }
 
-/**
- * Tries one way after the other. The free ones have an allowance per minute and per day. When only the minute is full,
- * the lighter model, the last free one, is asked again after the pause Google names; photos are read in the background.
- */
-async function askInTurn(ways, kind, contents, tokens, photos) {
+/** Tries one way after the other. The free ones only get one try each: their allowance ends without warning. */
+async function askInTurn(ways, kind, contents, tokens) {
   for (const way of ways.filter(w => w.free)) {
-    for (let waits = 0; ; waits++) {
-      try {
-        return { ...await ask(way, kind, contents, tokens), light: way.light };
-      } catch (e) {
-        const pause = way.light && waits < 4 ? minuteFull(e) : 0;
-        if (!pause) { console.warn('Free reading not possible, trying the next way:', way.model, e.message); break; }
-        await new Promise(ok => setTimeout(ok, pause));
-      }
-    }
+    try {
+      return { ...await ask(way, kind, contents, tokens), light: way.light };
+    } catch (e) { console.warn('Free reading not possible, trying the next way:', way.model, e.message); }
   }
-  const usual = ways.find(w => !w.free);
-  if (!usual || (usual.allow && !await usual.allow(photos))) {
-    throw new ScanError(ways.length ? 'The free reading of this site is used up for today, or Google is busy. Please try again later. Excel files, the paper form and cash book PDFs can still be read.'
-      : 'Handwriting reading is not set up on this site yet. Please tell the person who runs this site. Excel files, the paper form and cash book PDFs can be read.');
-  }
-  return ask(usual, kind, contents, tokens);
-}
-
-/** Milliseconds to wait when only the allowance of this minute is used up, else 0. */
-export function minuteFull(e) {
-  const text = String(e.detail || '');
-  if (!/PerMinute/.test(text) || /PerDay/.test(text)) return 0;
-  const s = Number((/retryDelay\W+([\d.]+)s/.exec(text) || [])[1]);
-  return Math.min(Number.isFinite(s) ? s + 1 : 30, 65) * 1000;
+  return ask(ways.find(w => !w.free), kind, contents, tokens);
 }
 
 async function ask({ client, model, free }, kind, contents, tokens) {
@@ -184,7 +162,7 @@ async function ask({ client, model, free }, kind, contents, tokens) {
     } catch (e) {
       const busy = e.status === 429 || e.status >= 500;
       if (busy && !free && attempt < 3) { await new Promise(ok => setTimeout(ok, attempt * 4000)); continue; }
-      throw Object.assign(explain(e), { detail: e.status === 429 ? e.message : '' });
+      throw explain(e);
     }
     const u = res.usageMetadata || {};
     tokens.in += u.promptTokenCount || 0;
